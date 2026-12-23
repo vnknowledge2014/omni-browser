@@ -1,0 +1,35 @@
+{
+  "name": "omni-browser",
+  "productName": "Omni Browser",
+  "version": "1.0.0",
+  "description": "Omni Browser — AI-Native Workspace Browser with Omni AI, Zero-Jank ProMotion Rendering & Multi-Process Shielding",
+  "license": "Apache-2.0",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "RE_ARC_SMOKE_TEST=1 electron .",
+    "test": "RE_ARC_SMOKE_TEST=1 electron .",
+    "test:e2e": "node tests/e2e_re_arc_app.js",
+    "test:m19": "node tests/adversarial_m19_dia_and_perf.js",
+    "test:m20": "node tests/adversarial_m20_omni_rebrand_and_ux.js",
+    "test:m21": "node tests/adversarial_m21_sync_tor_security.js",
+    "test:m22": "node tests/adversarial_m22_production_parity.js",
+    "test:m23": "node tests/adversarial_m23_spatial_unification.js",
+    "test:m24": "node tests/adversarial_m24_favicons.js",
+    "test:m25": "node tests/adversarial_m25_downloader_and_torrent.js",
+    "test:m25:sec": "node tests/adversarial_m25_security_isolation.js",
+    "bench:frame-pacing": "npm --prefix ../benchmarks run benchmark:frame-pacing",
+    "package:mac": "node scripts/package_mac.js",
+    "dist:mac": "node scripts/package_mac.js --install"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "cross-fetch": "^4.1.0",
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@electron/fuses": "^2.1.3",
+    "@electron/packager": "^20.3.0",
+    "electron": "^45.2.1"
+  }
+}

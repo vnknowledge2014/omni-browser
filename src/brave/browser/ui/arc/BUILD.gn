@@ -1,0 +1,52 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+import("//build/config/ui.gni")
+
+source_set("arc_ui") {
+  sources = [
+    "arc_air_traffic_control_router.cc",
+    "arc_air_traffic_control_router.h",
+    "arc_command_bar_view.cc",
+    "arc_command_bar_view.h",
+    "arc_composite_browser_view.cc",
+    "arc_composite_browser_view.h",
+    "arc_library_drawer_view.cc",
+    "arc_library_drawer_view.h",
+    "arc_little_arc_window_view.cc",
+    "arc_little_arc_window_view.h",
+    "arc_multi_pane_container_view.cc",
+    "arc_multi_pane_container_view.h",
+    "arc_peek_modal_view.cc",
+    "arc_peek_modal_view.h",
+    "arc_session_sync_observer.cc",
+    "arc_session_sync_observer.h",
+    "arc_sidebar_view.cc",
+    "arc_sidebar_view.h",
+    "brave_shields_arc_binding.cc",
+    "brave_shields_arc_binding.h",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view.cc",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view.h",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view_linux.cc",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view_linux.h",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view_mac.cc",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view_mac.h",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view_win.cc",
+    "//brave/browser/ui/views/frame/arc_browser_frame_view_win.h",
+    "//brave/chromium_src/chrome/browser/ui/views/frame/browser_non_client_frame_view_factory_views.cc",
+    "//brave/chromium_src/chrome/browser/ui/views/frame/browser_non_client_frame_view_factory_views.h",
+    "//brave/chromium_src/chrome/browser/ui/views/frame/browser_view.cc",
+    "//brave/chromium_src/chrome/browser/ui/views/frame/browser_view.h",
+  ]
+
+  deps = [
+    "//base",
+    "//brave/components/arc",
+    "//content/public/browser",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//ui/views",
+    "//ui/views/controls/webview",
+    "//url",
+  ]
+}

@@ -1,0 +1,80 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+name: Brave Upstream & Native Core CI
+
+on:
+  push:
+    branches: [main, master, "feature/**", "agent/**"]
+  pull_request:
+    branches: [main, master]
+  schedule:
+    # Weekly upstream Brave compatibility & patch conflict check (Mondays 04:00 UTC)
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-core-and-upstream-sync:
+    name: Native Rust Core, ASan FFI & Brave Upstream Sync
+    runs-on: macos-14
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry and build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            re_arc_rust_core/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('re_arc_rust_core/Cargo.lock') }}
+
+      - name: Install Re-Arc app dependencies
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+
+      - name: Build & test re_arc_rust_core (adblock-rust, nucleo, lz4_flex, zeroize, Mach VM)
+        run: |
+          cargo test --manifest-path re_arc_rust_core/Cargo.toml
+          cargo build --release --manifest-path re_arc_rust_core/Cargo.toml
+          mkdir -p app/native
+          cp re_arc_rust_core/target/release/libre_arc_rust_core.dylib app/native/re_arc_rust_core.node
+
+      - name: Verify Node-API bindings & 229 Brave adblock_resources
+        run: node app/tests/verify_native_addon.js
+
+      - name: Verify C++20 FFI under Clang AddressSanitizer + UBSan
+        run: |
+          ./scripts/test_rust_ffi.sh
+          ./scripts/run_challenger_m5_rust.sh
+
+      - name: Verify Brave Upstream Sync & Patch Apply Dry-Run
+        run: |
+          ./scripts/sync_brave_upstream.sh --offline --check
+          bash tests/test_sync_brave_upstream.sh
+          node app/tests/verify_upstream_sync.js
+
+      - name: Run C++20 Chromium Architecture & Sandbox Audits (M1-M4)
+        run: |
+          ./scripts/run_m1_tests.sh
+          ./scripts/run_m2_tests.sh
+          ./scripts/run_m3_tests.sh
+          ./scripts/run_m4_tests.sh
+          node tests/audit_sandbox.js

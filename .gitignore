@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+vendor/
+target/
+
+# Build output
+dist/
+build/
+build_challenger/
+out/
+.next/
+
+# Omni & Agent runtime scratch
+.omni.pid
+.omni.log
+omni.config.yaml
+.agent/
+.agents/
+**/.agent/
+**/.agents/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Compiled native binaries (built locally from re_arc_rust_core/ & omni_gap_runtime/)
+*.dylib
+*.so
+*.dll
+*.node
+app/native/omni-gap-sidecar
+
+# Local scratch, env secrets & obsolete root copy
+.tmp_*/
+/main.js
+.env
+.env.*

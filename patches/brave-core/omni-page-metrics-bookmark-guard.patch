@@ -1,0 +1,36 @@
+diff --git a/components/misc_metrics/page_metrics.cc b/components/misc_metrics/page_metrics.cc
+index b95dfb1f3..646f26b30 100644
+--- a/components/misc_metrics/page_metrics.cc
++++ b/components/misc_metrics/page_metrics.cc
+@@ -444,6 +444,7 @@ void PageMetrics::OnBookmarkCountResult(
+   if (!result || !result->Finished()) {
+     return;
+   }
++  bookmark_count_pending_ = false;
+   auto* finished_result =
+       static_cast<browsing_data::BrowsingDataCounter::FinishedResult*>(
+           result.get());
+@@ -453,9 +454,10 @@ void PageMetrics::OnBookmarkCountResult(
+ }
+ 
+ void PageMetrics::ReportBookmarkCount() {
+-  if (!bookmark_counter_) {
++  if (!bookmark_counter_ || bookmark_count_pending_) {
+     return;
+   }
++  bookmark_count_pending_ = true;
+   bookmark_counter_->Restart();
+ }
+ 
+diff --git a/components/misc_metrics/page_metrics.h b/components/misc_metrics/page_metrics.h
+index f38941cc0..cf2467e38 100644
+--- a/components/misc_metrics/page_metrics.h
++++ b/components/misc_metrics/page_metrics.h
+@@ -159,6 +159,7 @@ class PageMetrics : public DefaultBrowserMonitor::Observer,
+       interstitial_decision_observer_;
+ 
+   std::unique_ptr<browsing_data::BookmarkCounter> bookmark_counter_;
++  bool bookmark_count_pending_ = false;
+ 
+   raw_ptr<PrefService> local_state_ = nullptr;
+   raw_ptr<PrefService> profile_prefs_ = nullptr;

@@ -1,0 +1,115 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+import("//build/config/ui.gni")
+
+source_set("rust_ffi_header") {
+  public = [ "rust/re_arc_rust_core.h" ]
+}
+
+component("arc") {
+  sources = [
+    "arc_export.h",
+    "rust/re_arc_rust_core.h",
+    "storage/arc_database_types.h",
+    "storage/arc_database_constants.h",
+    "storage/arc_database_constants.cc",
+    "storage/arc_database.h",
+    "storage/arc_database.cc",
+    "storage/arc_storage_service.h",
+    "storage/arc_storage_service.cc",
+    "model/arc_tab_item.h",
+    "model/arc_tab_item.cc",
+    "model/arc_tab_user_data.h",
+    "model/arc_tab_user_data.cc",
+    "model/arc_split_view_model.h",
+    "model/arc_split_view_model.cc",
+    "model/arc_model_observers.h",
+    "model/arc_space_model.h",
+    "model/arc_space_model.cc",
+    "model/arc_sidebar_model.h",
+    "model/arc_sidebar_model.cc",
+    "model/space_tab_model_coordinator.h",
+    "model/space_tab_model_coordinator.cc",
+    "theme/arc_space_theme.h",
+    "theme/arc_space_theme.cc",
+    "theme/arc_space_theme_engine.h",
+    "theme/arc_space_theme_engine.cc",
+    "theme/arc_sidebar_transition_animator.h",
+    "theme/arc_sidebar_transition_animator.cc",
+    "importer/arc_json_value.h",
+    "importer/arc_json_value.cc",
+    "importer/arc_legacy_importer.h",
+    "importer/arc_legacy_importer.cc",
+    "lifecycle/re_arc_low_spec_governor.h",
+    "lifecycle/re_arc_low_spec_governor.cc",
+    "lifecycle/arc_space_lifecycle_policy.h",
+    "lifecycle/arc_space_lifecycle_policy.cc",
+    "ai/arc_max_types.h",
+    "ai/arc_max_http_transport.h",
+    "ai/arc_max_offline_stub.h",
+    "ai/arc_max_offline_stub.cc",
+    "ai/arc_max_service.h",
+    "ai/arc_max_service.cc",
+    "boosts/arc_boost_item.h",
+    "boosts/arc_boost_item.cc",
+    "boosts/arc_boost_service.h",
+    "boosts/arc_boost_service.cc",
+    "easels/arc_easel_model.h",
+    "easels/arc_easel_model.cc",
+    "easels/arc_note_model.h",
+    "easels/arc_note_model.cc",
+    "easels/arc_live_capture.h",
+    "easels/arc_live_capture.cc",
+    "live_folders/arc_live_folder_model.h",
+    "live_folders/arc_live_folder_model.cc",
+    "drm/arc_drm_types.h",
+    "drm/arc_drm_constants.h",
+    "drm/arc_drm_constants.cc",
+    "drm/arc_sample_decryptor.h",
+    "drm/arc_sample_decryptor.cc",
+    "drm/arc_widevine_vmp_authenticator.h",
+    "drm/arc_widevine_vmp_authenticator.cc",
+    "drm/arc_widevine_cdm_adapter.h",
+    "drm/arc_widevine_cdm_adapter.cc",
+    "drm/arc_mediafoundation_playready_types.h",
+    "drm/arc_mediafoundation_playready_cdm.h",
+    "drm/arc_mediafoundation_playready_cdm.cc",
+    "drm/arc_drm_manager.h",
+    "drm/arc_drm_manager.cc",
+    "drm/arc_drm_test_key_authority.h",
+    "drm/arc_drm_test_key_authority.cc",
+  ]
+
+  defines = [ "IS_ARC_IMPL" ]
+
+  deps = [
+    "//base",
+    "//components/keyed_service/core",
+    "//content/public/browser",
+    "//sql",
+    "//ui/gfx",
+    "//ui/gfx/geometry",
+    "//url",
+  ]
+}
+
+source_set("arc_unit_tests") {
+  testonly = true
+  sources = [
+    "storage/arc_database_unittest.cc",
+    "model/arc_model_unittest.cc",
+  ]
+
+  deps = [
+    ":arc",
+    "//base",
+    "//base/test:test_support",
+    "//content/test:test_support",
+    "//sql",
+    "//sql:test_support",
+    "//testing/gtest",
+    "//ui/gfx",
+    "//url",
+  ]
+}

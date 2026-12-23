@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Omni Vietnamese IME & Cursor Context Guard",
+  "version": "1.0.0",
+  "description": "Fixes Linux/NixOS fcitx5-unikey Vietnamese IME cursor context tracking, mid-sentence recomposition caret jump-back, and premature keyCode 229 Enter/shortcut dispatch across web editors.",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "omni_vi_ime_guard.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    }
+  ]
+}

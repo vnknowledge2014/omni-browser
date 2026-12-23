@@ -1,0 +1,51 @@
+{
+  "browser": "re-arc",
+  "workload": "baseline_1tab",
+  "timestamp": "2026-11-07T23:53:21.797Z",
+  "coldStartTimeMs": 918.9,
+  "warmStartTimeMs": 947.3,
+  "steadyStateCpuPercent": 0,
+  "peakMemoryMb": 383.4,
+  "steadyStatePrivateDirtyMb": 316.4,
+  "steadyStateRssMb": 420.2,
+  "steadyStateRendererCount": 2,
+  "steadyStateRendererFootprintMb": 64,
+  "steadyStateJsHeapMb": 3.9,
+  "steadyStateDomNodes": 5698,
+  "tabSwitchLatencyP50Ms": 15.07,
+  "tabSwitchLatencyP95Ms": 23.94,
+  "spaceSwitchLatencyP50Ms": 0,
+  "spaceSwitchLatencyP95Ms": 0,
+  "samples": [
+    {
+      "timestamp": 1794095592860,
+      "browserCpuPercent": 0,
+      "browserPrivateDirtyMb": 383.3984375,
+      "browserRssMb": 423.1796875,
+      "rendererProcessesCount": 2,
+      "totalRendererPrivateDirtyMb": 65,
+      "jsHeapUsedMb": 3.946460723876953,
+      "domNodeCount": 5697
+    },
+    {
+      "timestamp": 1794095597295,
+      "browserCpuPercent": 0,
+      "browserPrivateDirtyMb": 316.40234375,
+      "browserRssMb": 420.12109375,
+      "rendererProcessesCount": 2,
+      "totalRendererPrivateDirtyMb": 64,
+      "jsHeapUsedMb": 3.946460723876953,
+      "domNodeCount": 5697
+    },
+    {
+      "timestamp": 1794095601646,
+      "browserCpuPercent": 0,
+      "browserPrivateDirtyMb": 316.40625,
+      "browserRssMb": 420.19921875,
+      "rendererProcessesCount": 2,
+      "totalRendererPrivateDirtyMb": 64,
+      "jsHeapUsedMb": 3.9503631591796875,
+      "domNodeCount": 5698
+    }
+  ]
+}

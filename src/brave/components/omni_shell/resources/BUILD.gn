@@ -1,0 +1,12 @@
+# Copyright (c) 2026 The Omni Browser Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+import("//brave/resources/brave_grit.gni")
+
+brave_grit("resources") {
+  source = "omni_shell_resources.grd"
+  outputs = [
+    "grit/omni_shell_resources.h",
+    "omni_shell_resources.pak",
+  ]
+}

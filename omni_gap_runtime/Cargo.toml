@@ -1,0 +1,39 @@
+[package]
+name = "omni_gap_runtime"
+version = "2.0.1"
+edition = "2024"
+rust-version = "1.98.1"
+license = "Apache-2.0"
+description = "Native GraphProtocol (GAP v2.0.1) embedded runtime (cdylib + sidecar) for Omni Browser"
+
+[lib]
+name = "omni_gap_runtime"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "omni-gap-sidecar"
+path = "src/bin/omni_gap_sidecar.rs"
+
+[dependencies]
+blake3 = "1.8.9"
+futures-util = "0.3.34"
+gap-core = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-core" }
+gap-ngc-browser = { path = "/Users/mike/Documents/GraphProtocol/adapters/gap-ngc-browser" }
+gap-ngc-computer = { path = "/Users/mike/Documents/GraphProtocol/adapters/gap-ngc-computer" }
+gap-ngc-sdk = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-ngc-sdk" }
+gap-proto = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-proto" }
+gap-route = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-route" }
+gap-s1 = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-s1" }
+gap-sec = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-sec" }
+gap-server = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-server", default-features = false, features = ["embed-minimal", "embed-ipc", "http3", "s1", "adapter-browser", "adapter-computer"] }
+gap-snapshot = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-snapshot" }
+gap-transport = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-transport", default-features = false, features = ["embed-ipc", "http3"] }
+prost-types = "0.14.6"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7.20"
+uuid = { version = "1.29.3", features = ["v7"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

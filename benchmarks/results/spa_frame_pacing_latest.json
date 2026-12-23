@@ -1,0 +1,81 @@
+{
+  "timestamp": "2026-11-09T11:43:59.251Z",
+  "environment": {
+    "platform": "darwin",
+    "arch": "x64",
+    "osRelease": "25.6.0",
+    "cpuModel": "Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz",
+    "targetBinary": "/Applications/Omni Browser.app/Contents/MacOS/Omni Browser"
+  },
+  "scenarios": [
+    {
+      "id": "local-spa-fixture",
+      "name": "High-Density Local SPA Fixture (150+ cards, infinite scroll, Tailwind)",
+      "url": "http://127.0.0.1:61844/",
+      "isOfflineFallback": false,
+      "metrics": {
+        "totalFrames": 177,
+        "durationMs": 2997.699999988079,
+        "detectedRefreshRateHz": 60,
+        "targetFrameIntervalMs": 16.666666666666668,
+        "meanDeltaMs": 16.665536723163843,
+        "p50DeltaMs": 16.600000000000364,
+        "p95DeltaMs": 17.899999999999636,
+        "p99DeltaMs": 18.40000000000009,
+        "maxDeltaMs": 18.5,
+        "jitterStdDevMs": 0.7721851524526641,
+        "droppedFramesCount": 0,
+        "droppedFramesPercent": 0,
+        "severeJankFramesCount": 0,
+        "severeJankFramesPercent": 0,
+        "styleRecalcCount": 375,
+        "styleRecalcDurationMs": 234.529,
+        "maxStyleRecalcDurationMs": 0.8783333333333333,
+        "layoutCount": 268,
+        "layoutDurationMs": 213.421,
+        "forcedLayoutSpikes": 0,
+        "longTasksCount": 0,
+        "longTasksTotalDurationMs": 0,
+        "rendererCpuPercent": 50.46
+      },
+      "passed": true,
+      "failureReasons": []
+    },
+    {
+      "id": "daily-dev-live",
+      "name": "Live daily.dev Feed (https://daily.dev/?ref=install)",
+      "url": "https://daily.dev/?ref=install",
+      "isOfflineFallback": false,
+      "metrics": {
+        "totalFrames": 177,
+        "durationMs": 3444.800000011921,
+        "detectedRefreshRateHz": 60,
+        "targetFrameIntervalMs": 16.666666666666668,
+        "meanDeltaMs": 19.211864406779657,
+        "p50DeltaMs": 16.699999999999818,
+        "p95DeltaMs": 18.199999999999818,
+        "p99DeltaMs": 32.5,
+        "maxDeltaMs": 433.89999999999964,
+        "jitterStdDevMs": 31.31136551874222,
+        "droppedFramesCount": 3,
+        "droppedFramesPercent": 1.694915254237288,
+        "severeJankFramesCount": 1,
+        "severeJankFramesPercent": 0.5649717514124294,
+        "styleRecalcCount": 268,
+        "styleRecalcDurationMs": 109.415,
+        "maxStyleRecalcDurationMs": 0.8758749999999998,
+        "layoutCount": 5,
+        "layoutDurationMs": 3.144,
+        "forcedLayoutSpikes": 0,
+        "longTasksCount": 0,
+        "longTasksTotalDurationMs": 0,
+        "rendererCpuPercent": 34.05
+      },
+      "passed": true,
+      "failureReasons": []
+    }
+  ],
+  "overallPassed": true,
+  "verdict": "PASS",
+  "summary": "Zero-Jank Web Rendering Verified: 60/120Hz VSync locked with zero forced layout thrashing spikes."
+}

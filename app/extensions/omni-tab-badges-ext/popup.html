@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Omni Unread &amp; Notifications</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="header">
+    <div class="header-title-wrap">
+      <h1 class="header-title">Unread Tabs</h1>
+      <span id="total-pill" class="total-pill" hidden>0</span>
+    </div>
+    <button id="clear-btn" class="ghost-btn" type="button" title="Clear background notification counters">
+      Clear Alerts
+    </button>
+  </header>
+
+  <section class="controls" aria-label="Badge options">
+    <label class="toggle-row">
+      <input id="toggle-enabled" type="checkbox">
+      <span>Enable tab unread badges</span>
+    </label>
+    <label class="toggle-row">
+      <input id="toggle-title-prefix" type="checkbox">
+      <span>Sync <code>(N)</code> prefix in tab titles</span>
+    </label>
+    <label class="toggle-row">
+      <input id="toggle-floating-alerts" type="checkbox">
+      <span>Show Omni floating alerts</span>
+    </label>
+    <label class="control-select-row">
+      <span>Tab icon style</span>
+      <select id="select-badge-style" class="select-input" aria-label="Tab icon style">
+        <option value="red-dot">Red Dot (Chấm đỏ gọn)</option>
+        <option value="omni-morph">Omni Morph (Icon ↔ Số)</option>
+        <option value="corner">Corner Badge</option>
+      </select>
+    </label>
+    <button id="mute-host-btn" class="mute-btn" type="button" hidden>
+      Mute current site
+    </button>
+  </section>
+
+  <main id="unread-list" class="unread-list" aria-live="polite"></main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<!--
+  Omni Browser — Native Media & Torrent Stream Player (omni://player)
+  Obsidian Spatial Shell with HTML5 Video, WebVTT Subtitles & External Player Handoff
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; media-src 'self' http://127.0.0.1:* http://localhost:*; img-src 'self' data:;">
+  <title>Omni Player — Omni Browser</title>
+  <link rel="stylesheet" href="/omni_player.css">
+</head>
+<body>
+  <div class="player-container">
+    <header class="player-header">
+      <div class="player-brand">
+        <span class="brand-icon">▶</span>
+        <span class="brand-title">Omni Player</span>
+      </div>
+      <div id="media-title" class="media-title">No Media Loaded</div>
+    </header>
+
+    <main class="player-stage">
+      <div class="video-wrapper">
+        <video id="video-player" controls playsinline preload="metadata">
+          <track id="subtitle-track" kind="subtitles" label="English" default>
+        </video>
+
+        <div id="codec-error-banner" class="codec-error-banner hidden" role="alert">
+          <div class="error-dialog">
+            <div class="error-badge">⚠️ Codec Incompatibility</div>
+            <h2 class="error-title">Unsupported Media Codec Detected</h2>
+            <p id="codec-error-message" class="error-description">
+              This media stream requires advanced codecs (e.g., HEVC/H.265, AC3, or high-profile VP9)
+              that cannot be decoded by the browser engine. Hand off playback directly to your installed system player.
+            </p>
+            <div class="error-actions">
+              <button id="btn-open-external-player" class="btn-external-player" type="button">
+                Open Stream in External Player
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="player-footer">
+      <div id="player-status" class="player-status">Ready</div>
+      <div id="player-telemetry" class="player-telemetry"></div>
+    </footer>
+  </div>
+
+  <script src="/chrome_omni_bridge.js"></script>
+  <script src="/omni_player.js"></script>
+</body>
+</html>

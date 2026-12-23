@@ -1,0 +1,127 @@
+# Copyright (c) 2026 The Omni Browser Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+import("//brave/components/tor/buildflags/buildflags.gni")
+import("//extensions/buildflags/buildflags.gni")
+
+source_set("omni_shell") {
+  sources = [
+    "omni_adblock_manager.cc",
+    "omni_adblock_manager.h",
+    "omni_gap_manager.cc",
+    "omni_gap_manager.h",
+    "omni_gap_runtime_bridge.cc",
+    "omni_gap_runtime_bridge.h",
+    "omni_gap_server.cc",
+    "omni_gap_server.h",
+    "omni_shell_handler.cc",
+    "omni_shell_handler.h",
+    "omni_shell_ui.cc",
+    "omni_shell_ui.h",
+    "omni_state_store.cc",
+    "omni_state_store.h",
+    "omni_tab_helper.cc",
+    "omni_tab_helper.h",
+  ]
+
+  if (is_mac) {
+    sources += [
+      "omni_macos_auth.h",
+      "omni_macos_auth.mm",
+    ]
+    frameworks = [
+      "LocalAuthentication.framework",
+      "CoreFoundation.framework",
+      "Security.framework",
+    ]
+    libs = [
+      rebase_path("//brave/vendor/re_arc_rust_core/lib/libre_arc_rust_core.a"),
+    ]
+  } else if (is_linux) {
+    libs = [
+      rebase_path("//brave/vendor/re_arc_rust_core/lib/libre_arc_rust_core.a"),
+      "dl",
+      "pthread",
+      "m",
+    ]
+  }
+
+  deps = [
+    "//base",
+    "//brave/browser:browser_process",
+    "//brave/browser/brave_shields",
+    "//brave/browser/ui/omni_shell:omni_shell_delegate",
+    "//brave/components/arc:rust_ffi_header",
+    "//brave/components/brave_shields/content/browser",
+    "//brave/components/brave_shields/core/browser",
+    "//brave/components/brave_shields/core/common",
+    "//brave/components/constants",
+    "//brave/components/omni_shell/common",
+    "//brave/components/omni_shell/resources",
+    "//brave/components/tor/buildflags",
+    "//chrome/browser:browser_process",
+    "//chrome/browser:primitives",
+    "//chrome/browser:shell_integration",
+    "//chrome/browser/content_settings:content_settings_factory",
+    "//chrome/browser/favicon",
+    "//chrome/browser/history",
+    "//chrome/browser/profiles:profile",
+    "//chrome/browser/ui/webui:favicon_source",
+    "//chrome/common:constants",
+    "//components/browsing_data/content",
+    "//components/component_updater",
+    "//components/content_settings/core/browser",
+    "//components/content_settings/core/common",
+    "//components/download/public/common:public",
+    "//components/favicon/content",
+    "//components/favicon/core",
+    "//components/favicon_base",
+    "//components/gcm_driver:gcm_buildflags",
+    "//components/history/core/browser",
+    "//components/keyed_service/core",
+    "//components/permissions",
+    "//components/prefs",
+    "//components/security_state/content",
+    "//components/security_state/core",
+    "//components/tabs:public",
+    "//components/url_formatter",
+    "//components/version_info",
+    "//content/public/browser",
+    "//content/public/common",
+    "//crypto",
+    "//extensions/buildflags",
+    "//gpu/config",
+    "//net",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+    "//skia",
+    "//sql",
+    "//third_party/blink/public/common",
+    "//third_party/boringssl",
+    "//third_party/zlib/google:compression_utils",
+    "//third_party/zlib/google:zip",
+    "//ui/base",
+    "//ui/base/clipboard",
+    "//ui/gfx",
+    "//ui/gfx/codec",
+    "//ui/shell_dialogs",
+    "//ui/webui",
+    "//url",
+  ]
+
+  if (enable_extensions) {
+    deps += [
+      "//extensions/browser",
+      "//extensions/common",
+    ]
+  }
+
+  if (enable_tor) {
+    deps += [
+      "//brave/browser/tor",
+      "//brave/components/tor",
+      "//brave/components/tor:constants",
+      "//brave/components/tor:pref_names",
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<grit latest_public_release="0" current_release="1">
+  <outputs>
+    <output filename="grit/omni_shell_resources.h" type="rc_header">
+      <emit emit_type='prepend'></emit>
+    </output>
+    <output filename="omni_shell_resources.pak" type="data_package" />
+  </outputs>
+  <release seq="1">
+    <includes>
+      <include name="IDR_OMNI_SHELL_INDEX_HTML" file="staged/index.html" type="BINDATA" />
+      <include name="IDR_OMNI_SHELL_APP_JS" file="staged/app.js" type="BINDATA" />
+      <include name="IDR_OMNI_SHELL_STYLES_CSS" file="staged/styles.css" type="BINDATA" />
+      <include name="IDR_OMNI_SHELL_SPATIAL_CSS" file="staged/spatial_shell.css" type="BINDATA" />
+      <include name="IDR_OMNI_SHELL_BRIDGE_JS" file="chrome_omni_bridge.js" type="BINDATA" />
+      <include name="IDR_OMNI_START_HTML" file="staged/omni_start.html" type="BINDATA" />
+      <include name="IDR_OMNI_PRIVATE_HTML" file="staged/omni_private.html" type="BINDATA" />
+      <include name="IDR_OMNI_WORKSPACE_HTML" file="staged/omni_workspace.html" type="BINDATA" />
+      <include name="IDR_OMNI_PLAYER_HTML" file="staged/omni_player.html" type="BINDATA" />
+      <include name="IDR_OMNI_PLAYER_JS" file="staged/omni_player.js" type="BINDATA" />
+      <include name="IDR_OMNI_PLAYER_CSS" file="staged/omni_player.css" type="BINDATA" />
+      <include name="IDR_OMNI_CREDENTIAL_BUBBLE_HTML" file="staged/credential_bubble.html" type="BINDATA" />
+      <include name="IDR_OMNI_BANG_ROUTER_JS" file="staged/bang_router.js" type="BINDATA" />
+      <include name="IDR_OMNI_SPATIAL_LAYOUT_JS" file="staged/spatial_window_layout.js" type="BINDATA" />
+      <include name="IDR_OMNI_SPLIT_ENGINE_JS" file="staged/split_layout_engine.js" type="BINDATA" />
+    </includes>
+  </release>
+</grit>

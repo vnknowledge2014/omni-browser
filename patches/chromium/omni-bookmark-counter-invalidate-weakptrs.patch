@@ -1,0 +1,12 @@
+diff --git a/components/browsing_data/core/counters/bookmark_counter.cc b/components/browsing_data/core/counters/bookmark_counter.cc
+index 0099985f8a..9acbff4f57 100644
+--- a/components/browsing_data/core/counters/bookmark_counter.cc
++++ b/components/browsing_data/core/counters/bookmark_counter.cc
+@@ -82,6 +82,7 @@ const char* BookmarkCounter::GetPrefName() const {
+ }
+ 
+ void BookmarkCounter::Count() {
++  weak_ptr_factory_.InvalidateWeakPtrs();
+   if (bookmark_model_->loaded()) {
+     CountBookmarks(bookmark_model_);
+   } else {

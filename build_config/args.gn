@@ -1,0 +1,75 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+# ==============================================================================
+# Re-Arc on Brave-Core: Production Release Configuration
+# Target: macOS, Windows, Linux
+# Specification: docs/HELIUM_VS_BRAVE_CORE_ADR.md v2.0
+# ==============================================================================
+import("//brave/build/config.gni")
+
+# --- 1. Performance & Execution Speed Optimization ---
+is_official_build = true
+is_debug = false
+dcheck_always_on = false
+chrome_pgo_phase = 2
+use_thin_lto = true
+thin_lto_enable_optimizations = true
+thin_lto_enable_cache = true
+thin_lto_cache_dir = "//out/Release/thinlto-cache"
+thin_lto_cache_policy = "prune_interval=1200s:prune_after=86400s:cache_size=20%:cache_size_bytes=40g:max_size_files=100000"
+
+symbol_level = 1
+blink_symbol_level = 0
+v8_symbol_level = 0
+strip_debug_info = true
+
+# Platform Specific Optimizations
+if (is_mac) {
+  enable_dsyms = true                 # Mandatory for brave/build/config.gni:69
+}
+if (is_win) {
+  enable_iterator_debugging = false
+  enable_swiftshader = false          # Strip CPU software GPU emulation
+}
+
+# --- 2. Strip Brave Commercial Bloat & Avoid Paywalls ---
+is_brave_origin_branded = false       # Must remain false to avoid BraveOriginService SKU paywall
+enable_brave_wallet = false
+enable_brave_rewards = false
+enable_brave_ads = false
+enable_brave_news = false
+enable_ai_chat = false                # Replaced by ArcMaxService (0-MB idle RAM)
+enable_local_ai = false               # No local GGUF/TFLite models
+enable_tor = false
+enable_playlist = false
+enable_commander = false              # Replaced by native C++ ArcCommandBarView
+enable_web_discovery_native = false
+enable_custom_background = false
+enable_brave_vpn = false
+
+# Retain Core Re-Arc Features
+enable_containers = true              # StoragePartition Space isolation
+enable_speedreader = true             # Reader mode for Arc Peek
+enable_brave_shields = true           # adblock-rust and privacy protections
+enable_re_arc = true                  # Re-Arc custom feature flag
+
+# --- 3. Strip Chromium Background Services (Safely) ---
+safe_browsing_mode = 1                # Must be 1 to compile C++; TFLite disabled at runtime
+disable_fieldtrial_testing_config = true
+enable_reporting = false
+enable_remoting = false
+enable_mdns = false
+enable_service_discovery = false
+enable_hangout_services_extension = false
+
+# --- 4. Proprietary Media, Full DRM & LGPL-2.1 Compliance ---
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+is_component_ffmpeg = true            # Mandatory dynamic linking for LGPL-2.1 compliance
+enable_widevine = true
+enable_widevine_cdm_component = true
+
+# --- 5. Toolchain Speedup ---
+cc_wrapper = "sccache"
+use_goma = false
+use_reclient = false

@@ -1,0 +1,43 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+#
+# Re-Arc PGO Phase 1: Instrumentation Configuration
+# Generates profile-instrumented binary to collect execution traces.
+import("//brave/build/config.gni")
+
+is_official_build = true
+is_debug = false
+dcheck_always_on = false
+chrome_pgo_phase = 1
+use_thin_lto = false
+
+symbol_level = 1
+blink_symbol_level = 0
+v8_symbol_level = 0
+
+# Bloat Stripping & Clean-Room Defaults
+is_brave_origin_branded = false
+enable_brave_wallet = false
+enable_brave_rewards = false
+enable_brave_ads = false
+enable_brave_news = false
+enable_ai_chat = false
+enable_local_ai = false
+enable_tor = false
+enable_playlist = false
+enable_commander = false
+enable_web_discovery_native = false
+enable_custom_background = false
+enable_brave_vpn = false
+
+enable_containers = true
+enable_speedreader = true
+enable_brave_shields = true
+enable_re_arc = true
+
+safe_browsing_mode = 1
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
+is_component_ffmpeg = true
+enable_widevine = true
+enable_widevine_cdm_component = true

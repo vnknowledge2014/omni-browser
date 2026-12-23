@@ -1,0 +1,50 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+#
+# Brave Plaster rewrite rules for upstream Chromium:
+#   chrome/browser/ui/views/frame/browser_view_layout.cc
+#
+# Suppresses legacy horizontal TabStripRegionView and classic ToolbarView inside
+# modern Chromium's BrowserViewLayout::CalculateProposedLayout when Re-Arc
+# vertical sidebar mode is active.
+
+[[Includes]]
+headers = [
+  "brave/chromium_src/chrome/browser/ui/views/frame/browser_view.h",
+]
+
+[[substitution]]
+search = """
+ProposedLayout BrowserViewLayout::CalculateProposedLayout(
+    const BrowserLayoutParams& params) const {
+  ProposedLayout layout;
+"""
+replace = """
+ProposedLayout BrowserViewLayout::CalculateProposedLayout(
+    const BrowserLayoutParams& params) const {
+  ProposedLayout layout;
+  const bool suppress_horizontal_chrome =
+      brave::ShouldSuppressLegacyHorizontalChrome(delegate_.get());
+"""
+
+[[substitution]]
+search = """
+  if (delegate_->IsTabStripVisible()) {
+"""
+replace = """
+  if ( suppress_horizontal_chrome ) {
+    if (tab_strip_region_view_) {
+      layout.child_layouts.push_back(
+          {tab_strip_region_view_.get(), false, gfx::Rect()});
+    }
+  } else if (delegate_->IsTabStripVisible()) {
+"""
+
+[[substitution]]
+search = """
+  bool toolbar_visible = delegate_->IsToolbarVisible();
+"""
+replace = """
+  bool toolbar_visible =
+      !suppress_horizontal_chrome && delegate_->IsToolbarVisible();
+"""

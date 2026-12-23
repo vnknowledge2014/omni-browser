@@ -1,0 +1,135 @@
+# Copyright (c) 2026 The Omni Browser Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+name: Build Native C++ brave-core macOS DMG
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "GN build profile (release | dev)"
+        required: true
+        type: choice
+        default: release
+        options:
+          - release
+          - dev
+      brave_tag:
+        description: "Upstream brave/brave-core release tag"
+        required: true
+        type: string
+        default: v1.101.11
+      run_full_chromium_compile:
+        description: "Compile full Chromium + brave-core tree (requires runner with >= 180 GB free disk)"
+        required: false
+        type: boolean
+        default: false
+      runner_label:
+        description: "macOS runner label for full C++ Chromium compilation"
+        required: false
+        type: string
+        default: macos-15-xlarge
+
+permissions:
+  contents: read
+
+jobs:
+  validate_native_overlay_and_rust_ffi:
+    name: Validate Native Overlay, Rust FFI & Packaging Spec
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/
+            ~/.cargo/git/
+            re_arc_rust_core/target/
+          key: ${{ runner.os }}-native-cargo-${{ hashFiles('re_arc_rust_core/Cargo.lock') }}
+
+      - name: Install Node dependencies for upstream audit
+        working-directory: app
+        run: npm ci --no-audit --no-fund
+
+      - name: Run native macOS brave-core builder preflight (--validate-only & --dry-run)
+        run: |
+          chmod +x scripts/build_native_brave_core_mac.sh
+          ./scripts/build_native_brave_core_mac.sh --profile "${{ inputs.profile }}" --brave-tag "${{ inputs.brave_tag }}" --validate-only
+          ./scripts/build_native_brave_core_mac.sh --profile "${{ inputs.profile }}" --brave-tag "${{ inputs.brave_tag }}" --dry-run
+
+      - name: Run Brave Upstream Sync script tests
+        run: bash tests/test_sync_brave_upstream.sh
+
+      - name: Upload libre_arc_rust_core staticlib & C++20 FFI headers
+        uses: actions/upload-artifact@v4
+        with:
+          name: re-arc-rust-ffi-macos-${{ inputs.profile }}
+          path: |
+            re_arc_rust_core/target/release/libre_arc_rust_core.a
+            re_arc_rust_core/include/re_arc_rust_core.h
+            src/brave/components/arc/rust/re_arc_rust_core.h
+
+  compile_native_brave_core_dmg:
+    name: Compile Native C++ brave-core macOS (.app + .dmg)
+    needs: validate_native_overlay_and_rust_ffi
+    if: ${{ inputs.run_full_chromium_compile == true }}
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+
+      - name: Setup Python 3.11 & sccache
+        run: brew install python@3.11 sccache || true
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Download prebuilt Rust FFI staticlib
+        uses: actions/download-artifact@v4
+        with:
+          name: re-arc-rust-ffi-macos-${{ inputs.profile }}
+          path: re_arc_rust_core/target/release/
+
+      - name: Normalize downloaded staticlib location
+        run: |
+          if [[ -f "re_arc_rust_core/target/release/target/release/libre_arc_rust_core.a" ]]; then
+            mv "re_arc_rust_core/target/release/target/release/libre_arc_rust_core.a" "re_arc_rust_core/target/release/libre_arc_rust_core.a"
+          fi
+
+      - name: Build Native C++ brave-core Omni Browser.app & DMG
+        run: |
+          chmod +x scripts/build_native_brave_core_mac.sh
+          ./scripts/build_native_brave_core_mac.sh \
+            --build-root "${RUNNER_TEMP}/omni-chromium" \
+            --profile "${{ inputs.profile }}" \
+            --brave-tag "${{ inputs.brave_tag }}"
+
+      - name: Upload Native C++ brave-core macOS DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Omni-Browser-Native-BraveCore-${{ inputs.profile }}-macOS
+          path: |
+            out/dist/mac/Omni-Browser-1.0.0-macOS.dmg
+            out/dist/mac/Omni Browser.app

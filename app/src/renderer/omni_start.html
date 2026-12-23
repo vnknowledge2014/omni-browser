@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<!--
+  Omni Browser — Built-in < 5ms Instant Workspace Hub (omni://start)
+  Self-contained Obsidian-Indigo-Aurora surface with zero external requests.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data:; img-src 'self' data: https: http:;">
+  <title>Omni Start — Omni Browser</title>
+  <style>
+    :root {
+      --bg-obsidian: #12141c;
+      --bg-indigo: #161924;
+      --surface-glass: rgba(24, 27, 38, 0.78);
+      --surface-glass-hover: rgba(34, 39, 54, 0.9);
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(148, 163, 255, 0.28);
+      --text-primary: #f3f6ff;
+      --text-secondary: rgba(226, 232, 255, 0.68);
+      --text-muted: rgba(186, 198, 236, 0.46);
+      --aurora-violet: #8b5cf6;
+      --aurora-cyan: #38bdf8;
+      --aurora-emerald: #34d399;
+      --shadow-elevated: 0 22px 60px rgba(2, 5, 16, 0.62), 0 1px 0 rgba(255, 255, 255, 0.07) inset;
+      --radius-lg: 18px;
+      --radius-md: 14px;
+      --radius-pill: 999px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+      color-scheme: dark;
+    }
+
+    html[data-glass-mode="light"],
+    [data-glass-mode="light"] {
+      color-scheme: light;
+      --bg-obsidian: #eef1f8;
+      --bg-indigo: #e2e8f5;
+      --surface-glass: rgba(255, 255, 255, 0.8);
+      --surface-glass-hover: rgba(255, 255, 255, 0.96);
+      --border-subtle: rgba(20, 26, 44, 0.11);
+      --border-strong: rgba(59, 91, 219, 0.34);
+      --text-primary: #141826;
+      --text-secondary: rgba(24, 29, 46, 0.78);
+      --text-muted: rgba(28, 34, 52, 0.56);
+      --shadow-elevated: 0 20px 54px rgba(15, 23, 42, 0.1), 0 1px 0 rgba(255, 255, 255, 0.92) inset;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      background-color: var(--bg-obsidian);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    body {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(24px, 5vh, 56px) clamp(16px, 4vw, 40px);
+      background-image:
+        radial-gradient(circle at 22% 16%, rgba(139, 92, 246, 0.1), transparent 44%),
+        radial-gradient(circle at 78% 18%, rgba(56, 189, 248, 0.08), transparent 46%),
+        radial-gradient(circle at 50% 88%, rgba(79, 70, 229, 0.07), transparent 54%),
+        linear-gradient(180deg, #151720 0%, #10121a 100%);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+    }
+
+    html[data-glass-mode="light"] body,
+    body[data-glass-mode="light"] {
+      background-image:
+        radial-gradient(circle at 22% 16%, rgba(99, 102, 241, 0.14), transparent 46%),
+        radial-gradient(circle at 78% 18%, rgba(56, 189, 248, 0.14), transparent 48%),
+        radial-gradient(circle at 50% 88%, rgba(125, 156, 255, 0.12), transparent 54%),
+        linear-gradient(180deg, #f4f6fb 0%, #e7ecf6 100%);
+    }
+
+    html[data-start-mode="private"] body,
+    body[data-start-mode="private"] {
+      background-color: #151426;
+      background-image:
+        radial-gradient(circle at 24% 16%, rgba(167, 139, 250, 0.22), transparent 46%),
+        radial-gradient(circle at 78% 22%, rgba(139, 92, 246, 0.15), transparent 48%),
+        radial-gradient(circle at 50% 90%, rgba(109, 40, 217, 0.14), transparent 56%),
+        linear-gradient(180deg, #17152c 0%, #0d0c1a 100%);
+    }
+
+    html[data-start-mode="tor"] body,
+    body[data-start-mode="tor"] {
+      background-color: #170f23;
+      background-image:
+        radial-gradient(circle at 24% 16%, rgba(192, 132, 252, 0.24), transparent 46%),
+        radial-gradient(circle at 78% 20%, rgba(99, 102, 241, 0.18), transparent 48%),
+        radial-gradient(circle at 50% 90%, rgba(147, 51, 234, 0.16), transparent 56%),
+        linear-gradient(180deg, #1b112b 0%, #0e0817 100%);
+    }
+
+    .omni-start-shell {
+      width: 100%;
+      max-width: 760px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      z-index: 1;
+    }
+
+    /* Brand & Shields Header */
+    .omni-hero-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .omni-prism-badge {
+      width: 58px;
+      height: 58px;
+      border-radius: 17px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, rgba(139, 92, 246, 0.18), rgba(56, 189, 248, 0.14));
+      border: 1px solid rgba(167, 139, 250, 0.32);
+      box-shadow: 0 12px 34px rgba(88, 66, 227, 0.28), 0 1px 0 rgba(255, 255, 255, 0.14) inset;
+      color: #e9ecff;
+    }
+
+    .omni-brand-row {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .omni-workspace-kicker {
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .omni-hero-title {
+      margin: 0;
+      font-size: clamp(24px, 3.2vw, 31px);
+      font-weight: 680;
+      letter-spacing: -0.024em;
+      line-height: 1.18;
+      background: linear-gradient(135deg, #ffffff 15%, #c7d2fe 65%, #7dd3fc 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    [data-glass-mode="light"] .omni-hero-title {
+      background: linear-gradient(135deg, #111827 12%, #3730a3 68%, #0284c7 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    [data-start-mode="private"] .omni-hero-title {
+      background: linear-gradient(135deg, #ffffff 15%, #ddd6fe 62%, #a78bfa 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    [data-start-mode="tor"] .omni-hero-title {
+      background: linear-gradient(135deg, #ffffff 15%, #e9d5ff 62%, #c084fc 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    [data-glass-mode="light"] .omni-prism-badge {
+      background: linear-gradient(145deg, rgba(99, 102, 241, 0.14), rgba(56, 189, 248, 0.14));
+      border-color: rgba(79, 70, 229, 0.28);
+      box-shadow: 0 12px 28px rgba(79, 70, 229, 0.16), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+      color: #3730a3;
+    }
+
+    [data-start-mode="private"] .omni-prism-badge {
+      background: linear-gradient(145deg, rgba(167, 139, 250, 0.24), rgba(109, 40, 217, 0.2));
+      border-color: rgba(167, 139, 250, 0.44);
+      box-shadow: 0 14px 36px rgba(109, 40, 217, 0.34), 0 1px 0 rgba(255, 255, 255, 0.16) inset;
+      color: #f3e8ff;
+    }
+
+    [data-start-mode="tor"] .omni-prism-badge {
+      background: linear-gradient(145deg, rgba(192, 132, 252, 0.28), rgba(79, 70, 229, 0.24));
+      border-color: rgba(192, 132, 252, 0.5);
+      box-shadow: 0 14px 36px rgba(147, 51, 234, 0.38), 0 1px 0 rgba(255, 255, 255, 0.16) inset;
+      color: #faf5ff;
+    }
+
+    .omni-shields-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(52, 211, 153, 0.26);
+      color: #a7f3d0;
+      font-size: 12px;
+      font-weight: 540;
+      letter-spacing: -0.005em;
+    }
+
+    [data-glass-mode="light"] .omni-shields-pill {
+      background: rgba(16, 185, 129, 0.12);
+      border-color: rgba(5, 150, 105, 0.28);
+      color: #065f46;
+    }
+
+    .omni-shields-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--aurora-emerald);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+    }
+
+    /* Private Ephemeral & Tor Anonymity Hero Cards */
+    .omni-mode-hero-card {
+      width: 100%;
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      border: 1px solid rgba(167, 139, 250, 0.32);
+      background: linear-gradient(145deg, rgba(36, 33, 66, 0.78), rgba(21, 20, 38, 0.88));
+      box-shadow: 0 18px 46px rgba(8, 6, 20, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .omni-mode-hero-card[hidden] {
+      display: none !important;
+    }
+
+    [data-start-mode="tor"] .omni-mode-hero-card {
+      border-color: rgba(192, 132, 252, 0.42);
+      background: linear-gradient(145deg, rgba(44, 25, 71, 0.82), rgba(23, 15, 35, 0.92));
+      box-shadow: 0 20px 52px rgba(14, 6, 28, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    }
+
+    .omni-mode-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .omni-mode-badges {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .omni-session-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 11.5px;
+      font-weight: 620;
+      background: rgba(167, 139, 250, 0.18);
+      border: 1px solid rgba(167, 139, 250, 0.38);
+      color: #ede9fe;
+    }
+
+    [data-start-mode="tor"] .omni-session-pill {
+      background: rgba(192, 132, 252, 0.22);
+      border-color: rgba(192, 132, 252, 0.48);
+      color: #f3e8ff;
+    }
+
+    .tor-hero-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #f59e0b;
+      flex-shrink: 0;
+    }
+
+    .tor-hero-dot[data-state="ready"] {
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
+    }
+
+    .tor-hero-dot[data-state="error"] {
+      background: #ef4444;
+    }
+
+    .omni-mode-card-copy {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-secondary);
+    }
+
+    .omni-tor-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .omni-btn-tor {
+      background: rgba(147, 51, 234, 0.34);
+      border-color: rgba(192, 132, 252, 0.48);
+      color: #faf5ff;
+    }
+
+    .omni-btn-tor:hover:not(:disabled) {
+      background: rgba(147, 51, 234, 0.5);
+      border-color: rgba(216, 180, 254, 0.68);
+    }
+
+    .omni-btn[hidden] {
+      display: none !important;
+    }
+
+    /* Unified Hero Omnibox Form */
+    .omni-start-form {
+      width: 100%;
+      background: var(--surface-glass);
+      backdrop-filter: blur(22px) saturate(145%);
+      -webkit-backdrop-filter: blur(22px) saturate(145%);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-elevated);
+      padding: 8px 10px 8px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+
+    .omni-start-form:focus-within {
+      border-color: rgba(139, 92, 246, 0.55);
+      background: rgba(22, 29, 52, 0.88);
+      box-shadow:
+        0 24px 64px rgba(3, 7, 20, 0.72),
+        0 0 0 3px rgba(139, 92, 246, 0.16),
+        0 1px 0 rgba(255, 255, 255, 0.1) inset;
+    }
+
+    [data-glass-mode="light"] .omni-start-form:focus-within {
+      background: rgba(255, 255, 255, 0.96);
+      border-color: rgba(59, 91, 219, 0.52);
+      box-shadow:
+        0 22px 58px rgba(15, 23, 42, 0.14),
+        0 0 0 3px rgba(59, 91, 219, 0.14),
+        0 1px 0 rgba(255, 255, 255, 0.95) inset;
+    }
+
+    [data-start-mode="private"] .omni-start-form:focus-within,
+    [data-start-mode="tor"] .omni-start-form:focus-within {
+      border-color: rgba(192, 132, 252, 0.62);
+      background: rgba(28, 20, 48, 0.9);
+      box-shadow:
+        0 24px 64px rgba(8, 4, 20, 0.76),
+        0 0 0 3px rgba(167, 139, 250, 0.2),
+        0 1px 0 rgba(255, 255, 255, 0.12) inset;
+    }
+
+    .omni-search-glyph {
+      color: var(--text-secondary);
+      flex-shrink: 0;
+      display: inline-flex;
+    }
+
+    .omni-start-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 15.5px;
+      line-height: 1.4;
+      padding: 8px 2px;
+    }
+
+    .omni-start-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .omni-form-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .omni-btn {
+      appearance: none;
+      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 580;
+      padding: 7px 12px;
+      border-radius: 11px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+    }
+
+    [data-glass-mode="light"] .omni-btn {
+      background: rgba(20, 26, 44, 0.06);
+      border-color: rgba(20, 26, 44, 0.12);
+    }
+
+    .omni-btn:hover {
+      background: rgba(255, 255, 255, 0.11);
+      color: var(--text-primary);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    [data-glass-mode="light"] .omni-btn:hover {
+      background: rgba(20, 26, 44, 0.11);
+      border-color: rgba(20, 26, 44, 0.22);
+    }
+
+    .omni-btn:active {
+      transform: scale(0.98);
+    }
+
+    .omni-btn:focus-visible,
+    .omni-tile:focus-visible {
+      outline: 2px solid var(--aurora-cyan);
+      outline-offset: 2px;
+    }
+
+    .omni-btn-ai {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.26), rgba(56, 189, 248, 0.22));
+      border-color: rgba(139, 92, 246, 0.48);
+      color: #f5f3ff;
+    }
+
+    [data-glass-mode="light"] .omni-btn-ai {
+      background: linear-gradient(135deg, rgba(79, 70, 229, 0.14), rgba(14, 165, 233, 0.14));
+      border-color: rgba(79, 70, 229, 0.34);
+      color: #312e81;
+    }
+
+    .omni-btn-ai:hover {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.38), rgba(56, 189, 248, 0.32));
+      border-color: rgba(125, 211, 252, 0.62);
+      color: #ffffff;
+    }
+
+    [data-glass-mode="light"] .omni-btn-ai:hover {
+      background: linear-gradient(135deg, rgba(79, 70, 229, 0.22), rgba(14, 165, 233, 0.22));
+      border-color: rgba(59, 91, 219, 0.5);
+      color: #1e1b4b;
+    }
+
+    /* Quick-Launch Grid */
+    .omni-grid-section {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .omni-grid-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .omni-shortcuts-hint {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-transform: none;
+      letter-spacing: 0;
+      font-weight: 500;
+    }
+
+    .omni-shortcuts-hint kbd {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      color: var(--text-secondary);
+    }
+
+    [data-glass-mode="light"] .omni-shortcuts-hint kbd {
+      background: rgba(20, 26, 44, 0.06);
+      border-color: rgba(20, 26, 44, 0.14);
+    }
+
+    .omni-start-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      width: 100%;
+    }
+
+    .omni-tile {
+      appearance: none;
+      text-align: left;
+      text-decoration: none;
+      background: rgba(18, 24, 42, 0.62);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 12px 13px;
+      color: var(--text-primary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    [data-glass-mode="light"] .omni-tile {
+      background: rgba(255, 255, 255, 0.72);
+      border-color: rgba(20, 26, 44, 0.1);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    }
+
+    [data-start-mode="private"] .omni-tile,
+    [data-start-mode="tor"] .omni-tile {
+      background: rgba(31, 22, 54, 0.64);
+      border-color: rgba(167, 139, 250, 0.18);
+    }
+
+    .omni-tile:hover {
+      background: var(--surface-glass-hover);
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .omni-tile.omni-tile-aurora {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.14), rgba(56, 189, 248, 0.11));
+      border-color: rgba(139, 92, 246, 0.34);
+    }
+
+    .omni-tile.omni-tile-aurora:hover {
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.24), rgba(56, 189, 248, 0.2));
+      border-color: rgba(125, 211, 252, 0.52);
+    }
+
+    .omni-tile-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      color: #c7d2fe;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    [data-glass-mode="light"] .omni-tile-icon {
+      background: rgba(59, 91, 219, 0.09);
+      border-color: rgba(59, 91, 219, 0.18);
+      color: #3730a3;
+    }
+
+    .omni-tile-aurora .omni-tile-icon {
+      background: rgba(139, 92, 246, 0.2);
+      border-color: rgba(167, 139, 250, 0.36);
+      color: #e0e7ff;
+    }
+
+    [data-glass-mode="light"] .omni-tile-aurora .omni-tile-icon {
+      color: #4338ca;
+    }
+
+    .omni-tile-copy {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .omni-tile-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .omni-tile-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    @media (max-width: 720px) {
+      .omni-start-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .omni-start-form {
+        flex-wrap: wrap;
+        padding: 10px 12px;
+      }
+      .omni-form-actions {
+        width: 100%;
+        justify-content: flex-end;
+      }
+      .omni-shortcuts-hint {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.1s !important;
+        animation: none !important;
+      }
+      .omni-tile:hover,
+      .omni-btn:active {
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="omni-start-shell" aria-label="Omni Start Workspace Hub">
+    <header class="omni-hero-header">
+      <div class="omni-prism-badge">
+        <!-- Omni Orbital Prism Emblem -->
+        <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <defs>
+            <linearGradient id="omni-aurora-grad" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#a78bfa"></stop>
+              <stop offset="55%" stop-color="#60a5fa"></stop>
+              <stop offset="100%" stop-color="#38bdf8"></stop>
+            </linearGradient>
+          </defs>
+          <circle cx="16" cy="16" r="12" stroke="url(#omni-aurora-grad)" stroke-opacity="0.88"></circle>
+          <ellipse cx="16" cy="16" rx="12" ry="5.4" transform="rotate(-28 16 16)" stroke="url(#omni-aurora-grad)" stroke-opacity="0.72"></ellipse>
+          <path d="M16 9.8l1.6 4.6 4.6 1.6-4.6 1.6-1.6 4.6-1.6-4.6-4.6-1.6 4.6-1.6L16 9.8z" fill="url(#omni-aurora-grad)" stroke="none"></path>
+        </svg>
+      </div>
+
+      <div class="omni-brand-row">
+        <span id="omni-workspace-kicker" class="omni-workspace-kicker">Omni Browser</span>
+        <h1 id="omni-greeting-heading" class="omni-hero-title">Where shall we explore next?</h1>
+      </div>
+
+      <div id="omni-shields-pill" class="omni-shields-pill" role="status" aria-live="polite">
+        <span class="omni-shields-dot" aria-hidden="true"></span>
+        <span id="omni-shields-text">Omni Shields Active · <strong id="omni-shields-count">0</strong> trackers &amp; ads neutralized</span>
+      </div>
+    </header>
+
+    <section id="omni-mode-hero-card" class="omni-mode-hero-card" hidden aria-label="Session Privacy Status">
+      <div class="omni-mode-card-top">
+        <div class="omni-mode-badges">
+          <span id="omni-mode-session-pill" class="omni-session-pill">
+            <span id="tor-hero-dot" class="tor-hero-dot" data-state="idle" hidden aria-hidden="true"></span>
+            <span id="omni-mode-session-label">RAM-Only Ephemeral Session</span>
+          </span>
+          <span id="omni-mode-adguard-pill" class="omni-shields-pill">
+            <span class="omni-shields-dot" aria-hidden="true"></span>
+            <span id="omni-mode-adguard-label">AdGuard Shields Active</span>
+          </span>
+        </div>
+      </div>
+      <p id="omni-mode-card-copy" class="omni-mode-card-copy">
+        History, cookies, cache, and site storage stay in memory only and vanish when this window closes.
+      </p>
+      <div id="omni-tor-controls" class="omni-tor-controls" hidden>
+        <button id="btn-tor-hero-install" class="omni-btn omni-btn-tor" type="button" hidden>
+          Download &amp; Verify Tor
+        </button>
+        <button id="btn-tor-hero-connect" class="omni-btn omni-btn-tor" type="button" hidden>
+          Connect Tor Circuit
+        </button>
+        <button id="btn-tor-hero-new-circuit" class="omni-btn omni-btn-tor" type="button" hidden>
+          New Tor Circuit
+        </button>
+        <button id="btn-tor-hero-refresh" class="omni-btn" type="button">
+          Refresh Status
+        </button>
+      </div>
+    </section>
+
+    <form id="omni-start-form" class="omni-start-form" autocomplete="off">
+      <span class="omni-search-glyph" aria-hidden="true">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.6"></circle>
+          <line x1="10.5" y1="10.5" x2="14" y2="14"></line>
+        </svg>
+      </span>
+      <input
+        id="omni-start-input"
+        class="omni-start-input"
+        type="text"
+        placeholder="Search the web, enter a URL, or ask Omni AI anything…"
+        aria-label="Search the web, enter a URL, or ask Omni AI"
+        autocorrect="off"
+        autocapitalize="none"
+        spellcheck="false"
+        autofocus
+      >
+      <div class="omni-form-actions">
+        <button id="btn-omni-start-search" class="omni-btn" type="submit" data-mode="search" title="Search Web or Open URL (Enter)">
+          <span id="omni-search-btn-label">Search / Go ↵</span>
+        </button>
+        <button id="btn-omni-start-ai" class="omni-btn omni-btn-ai" type="button" data-mode="ai" title="Ask Omni AI (⌘Enter)">
+          <span aria-hidden="true">✦</span>
+          <span>Ask Omni AI</span>
+        </button>
+      </div>
+    </form>
+
+    <section class="omni-grid-section" aria-label="Quick Launch">
+      <div class="omni-grid-header">
+        <span id="omni-grid-label">Workspace Quick Launch</span>
+        <span id="omni-shortcuts-hint" class="omni-shortcuts-hint" aria-hidden="true">
+          <span><kbd>⌘T</kbd> Command Bar</span>
+          <span><kbd>⌘E</kbd> Omni AI</span>
+          <span><kbd>⌘Y</kbd> Library</span>
+        </span>
+      </div>
+      <div id="omni-start-grid" class="omni-start-grid"></div>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const searchParams = new URLSearchParams(window.location.search);
+      const rawMode = String(searchParams.get('mode') || '').trim().toLowerCase();
+      const startMode = rawMode === 'tor' ? 'tor' : rawMode === 'private' ? 'private' : 'workspace';
+      const currentWindowId = searchParams.get('windowId') || '';
+      const glassParam = String(searchParams.get('glassMode') || searchParams.get('glass') || '').trim().toLowerCase();
+      let torHeroPollTimer = null;
+
+      const form = document.getElementById('omni-start-form');
+      const input = document.getElementById('omni-start-input');
+      const btnSearchLabel = document.getElementById('omni-search-btn-label');
+      const btnAi = document.getElementById('btn-omni-start-ai');
+      const grid = document.getElementById('omni-start-grid');
+      const gridLabelEl = document.getElementById('omni-grid-label');
+      const shortcutsHintEl = document.getElementById('omni-shortcuts-hint');
+      const shieldsPillEl = document.getElementById('omni-shields-pill');
+      const shieldsCountEl = document.getElementById('omni-shields-count');
+      const workspaceKickerEl = document.getElementById('omni-workspace-kicker');
+      const greetingHeadingEl = document.getElementById('omni-greeting-heading');
+
+      const modeHeroCard = document.getElementById('omni-mode-hero-card');
+      const modeSessionLabel = document.getElementById('omni-mode-session-label');
+      const modeAdguardLabel = document.getElementById('omni-mode-adguard-label');
+      const modeCardCopy = document.getElementById('omni-mode-card-copy');
+      const torHeroDot = document.getElementById('tor-hero-dot');
+      const torControls = document.getElementById('omni-tor-controls');
+      const btnTorInstall = document.getElementById('btn-tor-hero-install');
+      const btnTorConnect = document.getElementById('btn-tor-hero-connect');
+      const btnTorNewCircuit = document.getElementById('btn-tor-hero-new-circuit');
+      const btnTorRefresh = document.getElementById('btn-tor-hero-refresh');
+
+      if (startMode === 'private' || startMode === 'tor') {
+        document.documentElement.dataset.startMode = startMode;
+        document.body.dataset.startMode = startMode;
+      } else if (glassParam === 'light') {
+        document.documentElement.dataset.glassMode = 'light';
+      }
+
+      const ICONS = {
+        code: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5.2 5.2 2.4 8 5.2 10.8"></polyline><polyline points="10.8 5.2 13.6 8 10.8 10.8"></polyline><line x1="8.9" y1="3.8" x2="7.1" y2="12.2"></line></svg>',
+        feed: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="2.6" width="11.6" height="10.8" rx="2"></rect><line x1="5" y1="6" x2="11" y2="6"></line><line x1="5" y1="9.5" x2="9" y2="9.5"></line></svg>',
+        flame: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="8.8 1.8 3.6 9 7.6 9 7.2 14.2 12.4 7 8.4 7 8.8 1.8"></polygon></svg>',
+        book: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.4 3.5c2 0 3.7.5 5.6 1.5 1.9-1 3.6-1.5 5.6-1.5v8.8c-2 0-3.7.5-5.6 1.5-1.9-1-3.6-1.5-5.6-1.5V3.5z"></path><line x1="8" y1="5" x2="8" y2="13.8"></line></svg>',
+        play: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3.2" width="12" height="9.6" rx="2.2"></rect><polygon points="6.8 5.8 10.6 8 6.8 10.2"></polygon></svg>',
+        ai: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2l1.4 3.6L13 7l-3.6 1.4L8 12 6.6 8.4 3 7l3.6-1.4L8 2z"></path></svg>',
+        library: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.2" y="2.6" width="3" height="10.8" rx="0.8"></rect><rect x="6.3" y="2.6" width="3" height="10.8" rx="0.8"></rect><path d="M11 3.1l2.6 10-2.3.6-2.5-10z"></path></svg>',
+        settings: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"></circle><path d="M8 2.2v1.6M8 12.2v1.6M2.2 8h1.6M12.2 8h1.6M3.9 3.9l1.1 1.1M11 11l1.1 1.1M12.1 3.9L11 5M5 11l-1.1 1.1"></path></svg>',
+        globe: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.6"></circle><line x1="2.5" y1="8" x2="13.5" y2="8"></line><path d="M8 2.4c1.6 1.5 2.4 3.4 2.4 5.6S9.6 12.1 8 13.6c-1.6-1.5-2.4-3.4-2.4-5.6S6.4 3.9 8 2.4z"></path></svg>',
+        shield: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2L3 4.2v3.6c0 3.2 2.1 5.6 5 6.4 2.9-.8 5-3.2 5-6.4V4.2L8 2z"></path></svg>',
+        onion: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"></circle><circle cx="8" cy="8" r="3"></circle><circle cx="8" cy="8" r="1" fill="currentColor"></circle></svg>',
+      };
+
+      const DEFAULT_TILES = [
+        { title: 'GitHub', sub: 'github.com', url: 'https://github.com', icon: 'code' },
+        { title: 'Daily.dev', sub: 'app.daily.dev', url: 'https://app.daily.dev', icon: 'feed' },
+        { title: 'Hacker News', sub: 'news.ycombinator.com', url: 'https://news.ycombinator.com', icon: 'flame' },
+        { title: 'MDN Web Docs', sub: 'developer.mozilla.org', url: 'https://developer.mozilla.org', icon: 'book' },
+        { title: 'YouTube', sub: 'Ad-free via Omni Shields', url: 'https://www.youtube.com', icon: 'play' },
+        { title: 'Ask Omni AI', sub: 'Split-Pane Research · ⌘E', mode: 'ai', query: '', icon: 'ai', aurora: true },
+        { title: 'Command Bar', sub: 'Search & Jump · ⌘T', mode: 'command-bar', icon: 'library' },
+        { title: 'Omni Settings', sub: 'AI Gateway & Vault · ⌘,', mode: 'settings', tab: 'general', icon: 'settings' },
+      ];
+
+      const PRIVATE_TILES = [
+        { title: 'DuckDuckGo', sub: 'duckduckgo.com', url: 'https://duckduckgo.com', icon: 'shield', aurora: true },
+        { title: 'Wikipedia', sub: 'en.wikipedia.org', url: 'https://en.wikipedia.org', icon: 'book' },
+        { title: 'GitHub', sub: 'github.com', url: 'https://github.com', icon: 'code' },
+        { title: 'MDN Web Docs', sub: 'developer.mozilla.org', url: 'https://developer.mozilla.org', icon: 'globe' },
+      ];
+
+      const TOR_TILES = [
+        { title: 'DuckDuckGo .onion', sub: 'Hidden Service Search', url: 'https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/', icon: 'onion', aurora: true },
+        { title: 'Tor Check', sub: 'check.torproject.org', url: 'https://check.torproject.org', icon: 'shield' },
+        { title: 'Tor Project', sub: 'torproject.org', url: 'https://www.torproject.org', icon: 'globe' },
+        { title: 'Wikipedia', sub: 'en.wikipedia.org', url: 'https://en.wikipedia.org', icon: 'book' },
+      ];
+
+      function updateGreeting() {
+        if (startMode === 'private') {
+          document.title = 'Omni Browser — Private Ephemeral Session';
+          if (workspaceKickerEl) workspaceKickerEl.textContent = 'Omni Browser · Private RAM Partition';
+          if (greetingHeadingEl) greetingHeadingEl.textContent = 'Private Ephemeral Session';
+          if (shieldsPillEl) shieldsPillEl.hidden = true;
+          if (modeHeroCard) modeHeroCard.hidden = false;
+          if (modeSessionLabel) modeSessionLabel.textContent = 'RAM-Only Ephemeral Session';
+          if (modeAdguardLabel) modeAdguardLabel.textContent = 'AdGuard Shields Active';
+          if (modeCardCopy) {
+            modeCardCopy.textContent =
+              'Zero disk history, isolated memory cookies, and active AdGuard tracker & YouTube ad blocking. All session traces wipe on close or Burn Session.';
+          }
+          if (btnAi) btnAi.hidden = true;
+          if (btnSearchLabel) btnSearchLabel.textContent = 'Search Privately ↵';
+          if (input) {
+            input.placeholder = 'Search privately, enter URL, or !bang (!w !ddg !gh)…';
+            input.setAttribute('aria-label', 'Search privately or enter URL');
+          }
+          if (gridLabelEl) gridLabelEl.textContent = 'Private Quick Launch';
+          if (shortcutsHintEl) shortcutsHintEl.innerHTML = '<span><kbd>⌘L</kbd> Command Bar</span><span><kbd>⇧⌘W</kbd> Burn Session</span>';
+          return;
+        }
+        if (startMode === 'tor') {
+          document.title = 'Omni Browser — Tor Anonymity Circuit';
+          if (workspaceKickerEl) workspaceKickerEl.textContent = 'Omni Browser · Fail-Closed Tor Proxy';
+          if (greetingHeadingEl) greetingHeadingEl.textContent = 'Tor Anonymity Circuit';
+          if (shieldsPillEl) shieldsPillEl.hidden = true;
+          if (modeHeroCard) modeHeroCard.hidden = false;
+          if (torHeroDot) torHeroDot.hidden = false;
+          if (torControls) torControls.hidden = false;
+          if (modeSessionLabel) modeSessionLabel.textContent = 'Checking Tor SOCKS5 Circuit…';
+          if (modeAdguardLabel) modeAdguardLabel.textContent = 'AdGuard Shields + .onion Ready';
+          if (modeCardCopy) {
+            modeCardCopy.textContent =
+              'Traffic is routed fail-closed through isolated Tor SOCKS5 relays with DuckDuckGo .onion search and strict fingerprint protection.';
+          }
+          if (btnAi) btnAi.hidden = true;
+          if (btnSearchLabel) btnSearchLabel.textContent = 'Search .onion ↵';
+          if (input) {
+            input.placeholder = 'Search DuckDuckGo .onion, enter .onion address, or !bang…';
+            input.setAttribute('aria-label', 'Search DuckDuckGo onion or enter URL');
+          }
+          if (gridLabelEl) gridLabelEl.textContent = 'Tor Onion Quick Launch';
+          if (shortcutsHintEl) shortcutsHintEl.innerHTML = '<span><kbd>⌘L</kbd> Command Bar</span><span><kbd>⇧⌘W</kbd> Burn Tor Session</span>';
+          return;
+        }
+        const hr = new Date().getHours();
+        const period = hr < 12 ? 'Good morning' : hr < 18 ? 'Good afternoon' : 'Good evening';
+        greetingHeadingEl.textContent = `${period} — ready when you are.`;
+      }
+
+      function normalizeFallbackUrl(raw) {
+        const q = String(raw || '').trim();
+        if (!q) {
+          if (startMode === 'tor') return 'https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/';
+          if (startMode === 'private') return 'https://duckduckgo.com';
+          return 'https://www.google.com';
+        }
+        if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(q)) return q;
+        if (!q.includes(' ') && (q.includes('.') || q.startsWith('localhost') || q.startsWith('127.0.0.1'))) {
+          const isLocal = q.startsWith('localhost') || q.startsWith('127.0.0.1');
+          return (isLocal ? 'http://' : 'https://') + q;
+        }
+        if (startMode === 'tor') {
+          return 'https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/?q=' + encodeURIComponent(q);
+        }
+        if (startMode === 'private') {
+          return 'https://duckduckgo.com/?q=' + encodeURIComponent(q);
+        }
+        return 'https://www.google.com/search?q=' + encodeURIComponent(q);
+      }
+
+      function submitOmniAction(payload) {
+        const rawQuery = String(payload?.query ?? '').trim();
+        const mode = String(payload?.mode || 'search');
+        const command = payload?.command ? String(payload.command) : undefined;
+        const tab = payload?.tab ? String(payload.tab) : undefined;
+        const query =
+          (startMode === 'private' || startMode === 'tor') && mode === 'search' && rawQuery && !rawQuery.startsWith('!')
+            ? normalizeFallbackUrl(rawQuery)
+            : rawQuery;
+
+        try {
+          const submitFn =
+            window.omniStart?.submit ||
+            window.omniStart?.submitOmniStart ||
+            window.arc?.submitOmniStart;
+          if (typeof submitFn === 'function') {
+            submitFn({ query, mode, command, tab });
+            return;
+          }
+        } catch (_) {}
+
+        if (mode === 'search' || mode === 'url' || mode === 'auto') {
+          window.location.assign(normalizeFallbackUrl(rawQuery));
+        } else if (mode === 'ai' && input) {
+          input.focus();
+        }
+      }
+
+      function extractHostname(url) {
+        try {
+          return new URL(url).hostname.replace(/^www\./, '');
+        } catch (_) {
+          return String(url || '');
+        }
+      }
+
+      function renderTiles(tiles) {
+        grid.textContent = '';
+        const list = Array.isArray(tiles) && tiles.length > 0 ? tiles.slice(0, 8) : DEFAULT_TILES;
+        for (const item of list) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'omni-tile' + (item.aurora || item.mode === 'ai' ? ' omni-tile-aurora' : '');
+
+          const iconWrap = document.createElement('span');
+          iconWrap.className = 'omni-tile-icon';
+          iconWrap.setAttribute('aria-hidden', 'true');
+          if (item.icon && ICONS[item.icon]) {
+            iconWrap.innerHTML = ICONS[item.icon];
+          } else {
+            const ch = String(item.title || item.label || 'O').trim().charAt(0).toUpperCase() || 'O';
+            iconWrap.textContent = ch;
+          }
+
+          const copy = document.createElement('span');
+          copy.className = 'omni-tile-copy';
+
+          const titleEl = document.createElement('span');
+          titleEl.className = 'omni-tile-title';
+          titleEl.textContent = String(item.title || item.label || extractHostname(item.url) || 'Quick Link');
+
+          const subEl = document.createElement('span');
+          subEl.className = 'omni-tile-sub';
+          subEl.textContent = String(item.sub || item.subtitle || (item.url ? extractHostname(item.url) : 'Omni Browser'));
+
+          copy.appendChild(titleEl);
+          copy.appendChild(subEl);
+          btn.appendChild(iconWrap);
+          btn.appendChild(copy);
+
+          btn.addEventListener('click', () => {
+            if (item.mode === 'ai') {
+              const currentQ = String(input?.value || item.query || '').trim();
+              submitOmniAction({ query: currentQ, mode: 'ai' });
+            } else if (item.mode === 'settings') {
+              submitOmniAction({ mode: 'settings', tab: item.tab || 'general' });
+            } else if (item.mode === 'command-bar') {
+              submitOmniAction({ mode: 'command-bar' });
+            } else if (item.mode === 'command' || item.command) {
+              submitOmniAction({ query: item.url || '', mode: 'command', command: item.command });
+            } else if (item.url) {
+              submitOmniAction({ query: item.url, mode: 'search' });
+            }
+          });
+
+          grid.appendChild(btn);
+        }
+      }
+
+      async function refreshTorHeroStatus() {
+        if (startMode !== 'tor') return;
+        if (torHeroPollTimer) {
+          clearTimeout(torHeroPollTimer);
+          torHeroPollTimer = null;
+        }
+        const getStatusFn =
+          window.omniStart?.torGetStatus || window.omniPrivate?.torGetStatus || window.arc?.torGetStatus;
+        if (typeof getStatusFn !== 'function') {
+          if (torHeroDot) torHeroDot.dataset.state = 'idle';
+          if (modeSessionLabel) modeSessionLabel.textContent = 'SOCKS5 Tor Proxy · Isolated Circuit';
+          if (btnTorInstall) btnTorInstall.hidden = true;
+          if (btnTorConnect) btnTorConnect.hidden = true;
+          if (btnTorNewCircuit) btnTorNewCircuit.hidden = true;
+          return;
+        }
+        try {
+          const ts = (await getStatusFn()) || {};
+          const torState = ts.state || 'idle';
+          if (ts.downloading) {
+            if (torHeroDot) torHeroDot.dataset.state = 'idle';
+            if (modeSessionLabel) modeSessionLabel.textContent = 'Downloading Official Tor Bundle…';
+            if (modeCardCopy) {
+              modeCardCopy.textContent =
+                'Downloading & verifying SHA-256 Official Tor Bundle in background…';
+            }
+            if (btnTorInstall) btnTorInstall.hidden = true;
+            if (btnTorConnect) btnTorConnect.hidden = true;
+            if (btnTorNewCircuit) btnTorNewCircuit.hidden = true;
+            torHeroPollTimer = setTimeout(refreshTorHeroStatus, 1500);
+          } else if (ts.installed === false) {
+            if (torHeroDot) torHeroDot.dataset.state = 'idle';
+            if (modeSessionLabel) modeSessionLabel.textContent = 'Tor Bundle Required';
+            if (modeCardCopy) {
+              modeCardCopy.textContent =
+                ts.error || 'Official Tor Expert Bundle required (SHA-256 verified, fail-closed SOCKS5).';
+            }
+            if (btnTorInstall) btnTorInstall.hidden = false;
+            if (btnTorConnect) btnTorConnect.hidden = true;
+            if (btnTorNewCircuit) btnTorNewCircuit.hidden = true;
+          } else if (torState === 'ready') {
+            if (torHeroDot) torHeroDot.dataset.state = 'ready';
+            if (modeSessionLabel) {
+              modeSessionLabel.textContent = `Tor SOCKS5 Ready · 127.0.0.1:${ts.socksPort || ts.port || 9050}`;
+            }
+            if (modeCardCopy) {
+              modeCardCopy.textContent =
+                'Circuit established. DNS and HTTP requests are routed fail-closed through Tor relays with DuckDuckGo .onion search.';
+            }
+            if (btnTorInstall) btnTorInstall.hidden = true;
+            if (btnTorConnect) btnTorConnect.hidden = true;
+            if (btnTorNewCircuit) btnTorNewCircuit.hidden = false;
+          } else if (torState === 'connecting' || torState === 'starting' || torState === 'bootstrapping') {
+            if (torHeroDot) torHeroDot.dataset.state = 'idle';
+            const pct = Number(ts.bootstrapProgress ?? ts.progress ?? 0) || 0;
+            if (modeSessionLabel) modeSessionLabel.textContent = `Bootstrapping Tor Circuit (${pct}%)…`;
+            if (btnTorInstall) btnTorInstall.hidden = true;
+            if (btnTorConnect) btnTorConnect.hidden = true;
+            if (btnTorNewCircuit) btnTorNewCircuit.hidden = true;
+            torHeroPollTimer = setTimeout(refreshTorHeroStatus, 1500);
+          } else if (torState === 'error') {
+            if (torHeroDot) torHeroDot.dataset.state = 'error';
+            if (modeSessionLabel) modeSessionLabel.textContent = 'Tor Circuit Error';
+            if (modeCardCopy) modeCardCopy.textContent = ts.error || 'Unable to establish Tor SOCKS5 circuit.';
+            if (btnTorInstall) btnTorInstall.hidden = ts.installed !== false;
+            if (btnTorConnect) btnTorConnect.hidden = ts.installed === false;
+            if (btnTorNewCircuit) btnTorNewCircuit.hidden = true;
+          } else {
+            if (torHeroDot) torHeroDot.dataset.state = 'idle';
+            if (modeSessionLabel) modeSessionLabel.textContent = 'Tor SOCKS5 Idle · Fail-Closed';
+            if (btnTorInstall) btnTorInstall.hidden = true;
+            if (btnTorConnect) btnTorConnect.hidden = false;
+            if (btnTorNewCircuit) btnTorNewCircuit.hidden = true;
+          }
+        } catch (_) {
+          if (torHeroDot) torHeroDot.dataset.state = 'idle';
+          if (modeSessionLabel) modeSessionLabel.textContent = 'Tor SOCKS5 Isolation Active';
+        }
+      }
+
+      function applyBootstrap(data) {
+        if (!data || typeof data !== 'object') return;
+        const blocked =
+          Number(
+            data.shieldsBlockedTotal ??
+            data.blockedTotal ??
+            data.shieldsBlocked ??
+            data.blockedCount ??
+            data.stats?.blockedTotal ??
+            0
+          ) || 0;
+        if (shieldsCountEl) {
+          shieldsCountEl.textContent = blocked.toLocaleString();
+        }
+
+        if (startMode === 'private') {
+          if (modeAdguardLabel && blocked > 0) {
+            modeAdguardLabel.textContent = `AdGuard Shields Active · ${blocked.toLocaleString()} blocked`;
+          }
+          return;
+        }
+        if (startMode === 'tor') {
+          return;
+        }
+
+        const bootGlass = String(data.glassMode || data.activeSpaceTheme?.glassMode || '').toLowerCase();
+        if (bootGlass === 'light' || glassParam === 'light') {
+          document.documentElement.dataset.glassMode = 'light';
+        }
+
+        const activeSpaceLabel = data.activeSpaceTitle || data.spaceName || '';
+        if (activeSpaceLabel && workspaceKickerEl) {
+          workspaceKickerEl.textContent = `Omni Browser · ${String(activeSpaceLabel)}`;
+        }
+
+        const mergedSites = [];
+        const seenUrls = new Set();
+        const pushList = (arr) => {
+          if (!Array.isArray(arr)) return;
+          for (const entry of arr) {
+            if (!entry || !(entry.url || entry.mode || entry.command)) continue;
+            const key = entry.url ? String(entry.url).toLowerCase() : `${entry.mode}:${entry.title}`;
+            if (seenUrls.has(key)) continue;
+            seenUrls.add(key);
+            mergedSites.push(entry);
+          }
+        };
+        if (Array.isArray(data.tiles) && data.tiles.length > 0) {
+          pushList(data.tiles);
+        } else {
+          pushList(data.favorites);
+          pushList(data.pinnedTabs);
+        }
+
+        if (mergedSites.length > 0) {
+          const mapped = mergedSites.slice(0, 6).map((entry) => ({
+            title: entry.title || entry.label || extractHostname(entry.url),
+            sub: entry.sub || entry.subtitle || (entry.url ? extractHostname(entry.url) : ''),
+            url: entry.url || '',
+            mode: entry.mode || 'search',
+            command: entry.command,
+            tab: entry.tab,
+            icon: entry.icon || '',
+            aurora: Boolean(entry.aurora || entry.mode === 'ai'),
+          }));
+          mapped.push(
+            { title: 'Ask Omni AI', sub: 'Split-Pane Research · ⌘E', mode: 'ai', query: '', icon: 'ai', aurora: true },
+            { title: 'Omni Settings', sub: 'AI Gateway & Vault · ⌘,', mode: 'settings', tab: 'general', icon: 'settings' }
+          );
+          renderTiles(mapped);
+        }
+      }
+
+      updateGreeting();
+      renderTiles(startMode === 'tor' ? TOR_TILES : startMode === 'private' ? PRIVATE_TILES : DEFAULT_TILES);
+      if (startMode === 'tor') {
+        refreshTorHeroStatus();
+      }
+
+      try {
+        const bootstrapFn =
+          window.omniStart?.getBootstrap ||
+          window.omniStart?.getOmniStartBootstrap ||
+          window.arc?.getOmniStartBootstrap;
+        if (typeof bootstrapFn === 'function') {
+          Promise.resolve(bootstrapFn())
+            .then((boot) => applyBootstrap(boot))
+            .catch(() => {});
+        } else {
+          const blockedParam = Number(searchParams.get('blocked') || 0);
+          if (blockedParam > 0 && shieldsCountEl) {
+            shieldsCountEl.textContent = blockedParam.toLocaleString();
+          }
+          const spaceParam = searchParams.get('space');
+          if (startMode === 'workspace' && spaceParam && workspaceKickerEl) {
+            workspaceKickerEl.textContent = `Omni Browser · ${spaceParam}`;
+          }
+        }
+      } catch (_) {}
+
+      btnTorInstall?.addEventListener('click', async () => {
+        const fn =
+          window.omniStart?.torInstallBundle || window.omniPrivate?.torInstallBundle || window.arc?.torInstallBundle;
+        if (typeof fn !== 'function') return;
+        btnTorInstall.disabled = true;
+        try { await fn(); } catch (_) {}
+        btnTorInstall.disabled = false;
+        refreshTorHeroStatus();
+      });
+
+      btnTorConnect?.addEventListener('click', async () => {
+        const fn = window.omniStart?.torStart || window.omniPrivate?.torStart || window.arc?.torStart;
+        if (typeof fn !== 'function') return;
+        btnTorConnect.disabled = true;
+        try { await fn({}); } catch (_) {}
+        btnTorConnect.disabled = false;
+        refreshTorHeroStatus();
+      });
+
+      btnTorNewCircuit?.addEventListener('click', async () => {
+        const fn =
+          window.omniStart?.torNewCircuit || window.omniPrivate?.torNewCircuit || window.arc?.torNewCircuit;
+        if (typeof fn !== 'function') return;
+        btnTorNewCircuit.disabled = true;
+        try { await fn(currentWindowId); } catch (_) {}
+        btnTorNewCircuit.disabled = false;
+        refreshTorHeroStatus();
+      });
+
+      btnTorRefresh?.addEventListener('click', () => refreshTorHeroStatus());
+
+      form.addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const q = String(input.value || '').trim();
+        if (!q) {
+          input.focus();
+          return;
+        }
+        submitOmniAction({ query: q, mode: 'search' });
+      });
+
+      btnAi?.addEventListener('click', () => {
+        if (startMode !== 'workspace') return;
+        const q = String(input.value || '').trim();
+        submitOmniAction({ query: q, mode: 'ai' });
+      });
+
+      input.addEventListener('keydown', (ev) => {
+        if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && ['a', 'c', 'v', 'x', 'z'].includes(ev.key.toLowerCase())) {
+          ev.stopPropagation();
+          return;
+        }
+        if (startMode === 'workspace' && ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+          ev.preventDefault();
+          submitOmniAction({ query: String(input.value || '').trim(), mode: 'ai' });
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

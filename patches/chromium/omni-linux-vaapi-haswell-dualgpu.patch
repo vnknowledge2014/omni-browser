@@ -1,0 +1,694 @@
+diff --git a/content/common/gpu_pre_sandbox_hook_linux.cc b/content/common/gpu_pre_sandbox_hook_linux.cc
+index 2e53794fa3..6da9dff3d6 100644
+--- a/content/common/gpu_pre_sandbox_hook_linux.cc
++++ b/content/common/gpu_pre_sandbox_hook_linux.cc
+@@ -462,11 +462,35 @@ void AddStandardGpuPermissions(std::vector<BrokerFilePermission>* permissions) {
+   permissions->push_back(
+       BrokerFilePermission::ReadWriteCreateTemporaryRecursive(kDevShm));
+ 
+-  // For DRI cards.
++  // For DRI cards and VA-API/GBM render nodes (including Dual-GPU laptops).
++  permissions->push_back(BrokerFilePermission::ReadOnly("/dev/dri"));
+   for (int i = 0; i <= 9; ++i) {
+     permissions->push_back(BrokerFilePermission::ReadWrite(
+         base::StringPrintf("%s%d", kDriCardBasePath, i)));
+   }
++  for (int i = 128; i <= 131; ++i) {
++    const std::string render_node =
++        base::StringPrintf("/dev/dri/renderD%d", i);
++    struct stat st;
++    if (stat(render_node.c_str(), &st) == 0) {
++      AddDrmGpuDevPermissions(permissions, render_node);
++    } else {
++      permissions->push_back(BrokerFilePermission::ReadWrite(render_node));
++    }
++  }
++
++  // NixOS /run/opengl-driver*, /nix/store driver & VA-API backend paths.
++  permissions->push_back(
++      BrokerFilePermission::ReadOnly("/run/opengl-driver"));
++  permissions->push_back(
++      BrokerFilePermission::ReadOnlyRecursive("/run/opengl-driver/"));
++  permissions->push_back(
++      BrokerFilePermission::ReadOnly("/run/opengl-driver-32"));
++  permissions->push_back(
++      BrokerFilePermission::ReadOnlyRecursive("/run/opengl-driver-32/"));
++  permissions->push_back(BrokerFilePermission::ReadOnly("/nix/store"));
++  permissions->push_back(
++      BrokerFilePermission::ReadOnlyRecursive("/nix/store/"));
+ 
+   // For Nvidia GLX driver.
+   permissions->push_back(BrokerFilePermission::ReadWrite(kNvidiaCtlPath));
+@@ -609,11 +633,12 @@ sandbox::syscall_broker::BrokerCommandSet CommandSetForGPU(
+   command_set.set(sandbox::syscall_broker::COMMAND_ACCESS);
+   command_set.set(sandbox::syscall_broker::COMMAND_OPEN);
+   command_set.set(sandbox::syscall_broker::COMMAND_STAT);
+-  if (IsChromeOS() &&
+-      (options.use_amd_specific_policies ||
+-       options.use_intel_specific_policies ||
+-       options.use_nvidia_specific_policies ||
+-       options.use_virtio_specific_policies || IsArchitectureArm())) {
++  if (!IsChromeOS() ||
++      (IsChromeOS() &&
++       (options.use_amd_specific_policies ||
++        options.use_intel_specific_policies ||
++        options.use_nvidia_specific_policies ||
++        options.use_virtio_specific_policies || IsArchitectureArm()))) {
+     command_set.set(sandbox::syscall_broker::COMMAND_READLINK);
+   }
+   return command_set;
+diff --git a/media/gpu/chromeos/platform_video_frame_utils.cc b/media/gpu/chromeos/platform_video_frame_utils.cc
+index b576ede995..43c1cc8b59 100644
+--- a/media/gpu/chromeos/platform_video_frame_utils.cc
++++ b/media/gpu/chromeos/platform_video_frame_utils.cc
+@@ -65,6 +65,11 @@ static std::unique_ptr<ui::GbmDevice> CreateGbmDevice(
+     const char* only_supported_driver_name_for_testing = nullptr) {
+   constexpr int kMaximumNumberOfDrmNodes = 100;
+ 
++  // Keep fallback_drm_file declared before fallback_gbm_device so the GBM
++  // device is always destroyed before closing its backing FD if discarded.
++  base::File fallback_drm_file;
++  std::unique_ptr<ui::GbmDevice> fallback_gbm_device;
++
+   for (int i = first_drm_file_index;
+        i < first_drm_file_index + kMaximumNumberOfDrmNodes; ++i) {
+     const base::FilePath dev_path(FILE_PATH_LITERAL(
+@@ -87,7 +92,7 @@ static std::unique_ptr<ui::GbmDevice> CreateGbmDevice(
+ 
+     base::File drm_node_file(dev_path, kDrmNodeFileFlags);
+     if (!drm_node_file.IsValid()) {
+-      return nullptr;
++      break;
+     }
+ 
+     ScopedDrmVersionPtr version(drmGetVersion(drm_node_file.GetPlatformFile()));
+@@ -105,17 +110,50 @@ static std::unique_ptr<ui::GbmDevice> CreateGbmDevice(
+ 
+     if (only_supported_driver_name_for_testing == nullptr ||
+         (driver_name == only_supported_driver_name_for_testing)) {
++      // On Dual-GPU Linux systems (e.g. NVIDIA dGPU + Intel/AMD iGPU), skip
++      // nvidia-drm render nodes that lack AR24/NV12 BO allocation and prefer
++      // i915/amdgpu/xe render nodes for VA-API buffer allocation.
++      if (only_supported_driver_name_for_testing == nullptr &&
++          base::EqualsCaseInsensitiveASCII(driver_name, "nvidia-drm")) {
++        auto nvidia_gbm =
++            ui::CreateGbmDevice(drm_node_file.GetPlatformFile());
++        const bool supports_video_bo =
++            nvidia_gbm &&
++            (nvidia_gbm->CanCreateBufferForFormat(DRM_FORMAT_ARGB8888) ||
++             nvidia_gbm->CanCreateBufferForFormat(DRM_FORMAT_NV12));
++        if (!supports_video_bo) {
++          continue;
++        }
++        if (!fallback_gbm_device) {
++          fallback_drm_file = std::move(drm_node_file);
++          fallback_gbm_device = std::move(nvidia_gbm);
++        }
++        continue;
++      }
++
+       // |gbm_device| expects its owner to keep |drm_node_file| open during the
+       // former's lifetime. We give it away here since GbmDeviceWrapper is a
+       // singleton that fully owns |gbm_device|.
+       auto gbm_device = ui::CreateGbmDevice(drm_node_file.GetPlatformFile());
+       if (gbm_device) {
+-        drm_node_file.TakePlatformFile();
+-        return gbm_device;
++        const bool is_preferred_vaapi_driver =
++            base::EqualsCaseInsensitiveASCII(driver_name, "i915") ||
++            base::EqualsCaseInsensitiveASCII(driver_name, "amdgpu") ||
++            base::EqualsCaseInsensitiveASCII(driver_name, "xe");
++        if (only_supported_driver_name_for_testing != nullptr ||
++            is_preferred_vaapi_driver || !fallback_gbm_device) {
++          drm_node_file.TakePlatformFile();
++          return gbm_device;
++        }
+       }
+     }
+   }
+ 
++  if (fallback_gbm_device) {
++    fallback_drm_file.TakePlatformFile();
++    return fallback_gbm_device;
++  }
++
+   return nullptr;
+ }
+ 
+diff --git a/media/gpu/vaapi/vaapi_video_decoder.cc b/media/gpu/vaapi/vaapi_video_decoder.cc
+index 64a6ac275c..c2bfbe6de0 100644
+--- a/media/gpu/vaapi/vaapi_video_decoder.cc
++++ b/media/gpu/vaapi/vaapi_video_decoder.cc
+@@ -905,6 +905,14 @@ VaapiVideoDecoder::AllocateCustomFrame(VideoPixelFormat format,
+       surface = vaapi_wrapper_->CreateVASurfaceWithUsageHints(
+           VA_RT_FORMAT_YUV420, coded_size,
+           {VaapiWrapper::SurfaceUsageHint::kVideoDecoder});
++      if (!surface &&
++          VaapiWrapper::GetImplementationType() == VAImplementation::kIntelI965) {
++        // Legacy Intel i965/crocus drivers may reject kVideoDecoder usage hints
++        // when allocating surfaces exported to VPP/GBM; retry with kGeneric.
++        surface = vaapi_wrapper_->CreateVASurfaceWithUsageHints(
++            VA_RT_FORMAT_YUV420, coded_size,
++            {VaapiWrapper::SurfaceUsageHint::kGeneric});
++      }
+       break;
+     }
+     case PIXEL_FORMAT_P010LE: {
+@@ -913,7 +921,8 @@ VaapiVideoDecoder::AllocateCustomFrame(VideoPixelFormat format,
+           {VaapiWrapper::SurfaceUsageHint::kVideoDecoder});
+       break;
+     }
+-    case PIXEL_FORMAT_ARGB: {
++    case PIXEL_FORMAT_ARGB:
++    case PIXEL_FORMAT_XRGB: {
+       surface = vaapi_wrapper_->CreateVASurfaceWithUsageHints(
+           VA_RT_FORMAT_RGB32, coded_size,
+           {VaapiWrapper::SurfaceUsageHint::kGeneric});
+diff --git a/media/gpu/vaapi/vaapi_wrapper.cc b/media/gpu/vaapi/vaapi_wrapper.cc
+index b88dfd2db8..32d5519b34 100644
+--- a/media/gpu/vaapi/vaapi_wrapper.cc
++++ b/media/gpu/vaapi/vaapi_wrapper.cc
+@@ -136,6 +136,40 @@ std::pair<base::ScopedFD, bool> LoadDrmFD(const base::FilePath& dev_path) {
+   return std::make_pair(base::ScopedFD(drm_file.TakePlatformFile()),
+                         /*should_skip=*/false);
+ }
++
++bool IsPreferredVaapiDrmDriver(std::string_view driver_name) {
++  return base::EqualsCaseInsensitiveASCII(driver_name, "i915") ||
++         base::EqualsCaseInsensitiveASCII(driver_name, "amdgpu") ||
++         base::EqualsCaseInsensitiveASCII(driver_name, "xe");
++}
++
++// Dual-GPU fallback: scans /dev/dri/renderD128..135 for the first valid
++// i915/amdgpu/xe VA-API render node when the active GPU is nvidia-drm (0x10de)
++// or LoadDrmFD fails on the active PCI device.
++base::ScopedFD ScanFallbackVaapiRenderNode() {
++  for (int node_idx = 128; node_idx <= 135; ++node_idx) {
++    base::FilePath dev_path(
++        base::StringPrintf("/dev/dri/renderD%d", node_idx));
++    auto [drm_fd, should_skip] = LoadDrmFD(dev_path);
++    if (!drm_fd.is_valid() || should_skip) {
++      continue;
++    }
++    drmVersionPtr version = drmGetVersion(drm_fd.get());
++    if (!version) {
++      continue;
++    }
++    std::string driver_name(
++        version->name,
++        base::checked_cast<std::string::size_type>(version->name_len));
++    drmFreeVersion(version);
++    if (IsPreferredVaapiDrmDriver(driver_name)) {
++      VLOGF(1) << "Selected fallback VA-API render node " << dev_path.value()
++               << " (driver=" << driver_name << ")";
++      return std::move(drm_fd);
++    }
++  }
++  return base::ScopedFD();
++}
+ }  // namespace
+ 
+ // These values are logged to UMA. Entries should not be renumbered and numeric
+@@ -1650,47 +1684,62 @@ void VADisplayStateSingleton::PreSandboxInitialization(
+   int max_devices = drmGetDevices2(0, nullptr, 0);
+   if (max_devices <= 0) {
+     LOG(WARNING) << "drmGetDevices2() has not found any devices";
++    va_display_state.drm_fd_ = ScanFallbackVaapiRenderNode();
+     return;
+   }
+   std::vector<drmDevicePtr> devices{static_cast<size_t>(max_devices), nullptr};
+   int ret = drmGetDevices2(0, devices.data(), max_devices);
+   if (ret < 0) {
+     LOG(WARNING) << "drmGetDevices2() returned an error: " << -ret;
++    va_display_state.drm_fd_ = ScanFallbackVaapiRenderNode();
+     return;
+   }
+ 
+-  for (const drmDevicePtr& device : devices) {
+-    if (!device) {
+-      continue;
+-    }
+-    // Skip non-PCI devices.
+-    if (device->bustype != DRM_BUS_PCI) {
+-      continue;
+-    }
+-    // Skip devices without a render node
+-    if (!(device->available_nodes & (1u << DRM_NODE_RENDER))) {
+-      continue;
+-    }
+-    // If active gpu is specified, only check that device.
+-    if (gpu_info) {
+-      if (device->deviceinfo.pci->vendor_id !=
+-              gpu_info->active_gpu().vendor_id ||
+-          device->deviceinfo.pci->device_id !=
+-              gpu_info->active_gpu().device_id) {
++  constexpr uint32_t kNvidiaVendorId = 0x10deu;
++  const bool active_gpu_is_nvidia =
++      gpu_info && gpu_info->active_gpu().vendor_id == kNvidiaVendorId;
++
++  if (!active_gpu_is_nvidia) {
++    for (const drmDevicePtr& device : devices) {
++      if (!device) {
+         continue;
+       }
+-    }
++      // Skip non-PCI devices.
++      if (device->bustype != DRM_BUS_PCI) {
++        continue;
++      }
++      // Skip devices without a render node
++      if (!(device->available_nodes & (1u << DRM_NODE_RENDER))) {
++        continue;
++      }
++      // If active gpu is specified, only check that device.
++      if (gpu_info) {
++        if (device->deviceinfo.pci->vendor_id !=
++                gpu_info->active_gpu().vendor_id ||
++            device->deviceinfo.pci->device_id !=
++                gpu_info->active_gpu().device_id) {
++          continue;
++        }
++      }
+ 
+-    // SAFETY: libdrm ensures that device->nodes is of size=DRM_NODE_MAX and
+-    // DRM_NODE_RENDER<DRM_NODE_MAX.
+-    base::FilePath dev_path(UNSAFE_BUFFERS(device->nodes[DRM_NODE_RENDER]));
+-    auto [drm_fd, should_skip] = LoadDrmFD(dev_path);
+-    if (drm_fd.is_valid() && !should_skip) {
+-      va_display_state.drm_fd_ = std::move(drm_fd);
+-      break;
++      // SAFETY: libdrm ensures that device->nodes is of size=DRM_NODE_MAX and
++      // DRM_NODE_RENDER<DRM_NODE_MAX.
++      base::FilePath dev_path(UNSAFE_BUFFERS(device->nodes[DRM_NODE_RENDER]));
++      auto [drm_fd, should_skip] = LoadDrmFD(dev_path);
++      if (drm_fd.is_valid() && !should_skip) {
++        va_display_state.drm_fd_ = std::move(drm_fd);
++        break;
++      }
+     }
+   }
+ 
++  // Dual-GPU fallback: if active GPU is nvidia-drm (0x10de) or LoadDrmFD
++  // failed/skipped on the active device, scan /dev/dri/renderD128..135 for the
++  // first valid i915/amdgpu/xe VA-API render node.
++  if (!va_display_state.drm_fd_.is_valid()) {
++    va_display_state.drm_fd_ = ScanFallbackVaapiRenderNode();
++  }
++
+   // Fallback to primary nodes if no render node is found.
+   // Useful for VMs that may only expose a primary node without PCI.
+   // Note: This is separate from the fallback in platform_video_frame_utils.cc.
+@@ -2195,7 +2244,15 @@ bool VaapiWrapper::IsVppFormatSupported(uint32_t va_fourcc) {
+   if (!profile_info)
+     return false;
+ 
+-  return std::ranges::contains(profile_info->pixel_formats, va_fourcc);
++  if (std::ranges::contains(profile_info->pixel_formats, va_fourcc)) {
++    return true;
++  }
++  if (va_fourcc == VA_FOURCC_ARGB &&
++      GetImplementationType() == VAImplementation::kIntelI965) {
++    return std::ranges::contains(profile_info->pixel_formats, VA_FOURCC_BGRA) ||
++           std::ranges::contains(profile_info->pixel_formats, VA_FOURCC_BGRX);
++  }
++  return false;
+ }
+ 
+ // static
+@@ -2209,9 +2266,15 @@ std::vector<Fourcc> VaapiWrapper::GetVppSupportedFormats() {
+   std::vector<Fourcc> supported_fourccs;
+   for (uint32_t pixel_format : profile_info->pixel_formats) {
+     auto fourcc = Fourcc::FromVAFourCC(pixel_format);
++    if (!fourcc && GetImplementationType() == VAImplementation::kIntelI965 &&
++        (pixel_format == VA_FOURCC_BGRA || pixel_format == VA_FOURCC_BGRX)) {
++      fourcc = Fourcc(Fourcc::AR24);
++    }
+     if (!fourcc)
+       continue;
+-    supported_fourccs.push_back(*fourcc);
++    if (!std::ranges::contains(supported_fourccs, *fourcc)) {
++      supported_fourccs.push_back(*fourcc);
++    }
+   }
+   return supported_fourccs;
+ }
+@@ -2604,6 +2667,7 @@ std::unique_ptr<ScopedVASurface> VaapiWrapper::CreateVASurfaceForPixmap(
+   // plumbed for JPEG decoding and encoding.
+   const bool use_drm_prime_2 =
+       (GetImplementationType() == VAImplementation::kIntelIHD ||
++       GetImplementationType() == VAImplementation::kIntelI965 ||
+        GetImplementationType() == VAImplementation::kChromiumFakeDriver ||
+        GetImplementationType() == VAImplementation::kMesaGallium) &&
+       !protected_content &&
+@@ -2663,6 +2727,22 @@ std::unique_ptr<ScopedVASurface> VaapiWrapper::CreateVASurfaceForPixmap(
+         va_display_, va_format, base::checked_cast<unsigned int>(size.width()),
+         base::checked_cast<unsigned int>(size.height()), &va_surface_id, 1,
+         &va_attribs[0], va_attribs.size());
++    if (va_res == VA_STATUS_ERROR_UNIMPLEMENTED && use_drm_prime_2 &&
++        GetImplementationType() == VAImplementation::kIntelI965) {
++      // Fallback to legacy DRM_PRIME only when older i965 returns
++      // VA_STATUS_ERROR_UNIMPLEMENTED for DRM_PRIME_2.
++      if (FillVASurfaceAttribExternalBuffers(*pixmap,
++                                             va_attrib_extbuf_and_fd)) {
++        va_attribs[0].value.value.i = VA_SURFACE_ATTRIB_MEM_TYPE_DRM_PRIME;
++        va_attribs[1].value.value.p =
++            &va_attrib_extbuf_and_fd.va_attrib_extbuf;
++        va_res = vaCreateSurfaces(
++            va_display_, va_format,
++            base::checked_cast<unsigned int>(size.width()),
++            base::checked_cast<unsigned int>(size.height()), &va_surface_id, 1,
++            &va_attribs[0], va_attribs.size());
++      }
++    }
+     VA_SUCCESS_OR_RETURN(va_res, VaapiFunctions::kVACreateSurfaces_Importing,
+                          nullptr);
+   }
+@@ -2792,8 +2872,12 @@ VaapiWrapper::ExportVASurfaceAsNativePixmapDmaBufUnwrapped(
+       si_format = viz::MultiPlaneFormat::kP010;
+       break;
+     case VA_FOURCC_ARGB:
++    case VA_FOURCC_BGRA:
+       si_format = viz::SinglePlaneFormat::kBGRA_8888;
+       break;
++    case VA_FOURCC_BGRX:
++      si_format = viz::SinglePlaneFormat::kBGRX_8888;
++      break;
+     default:
+       return base::unexpected(
+           VaapiStatus{VaapiStatus::Codes::kFailedToExportSurface,
+@@ -3556,27 +3640,84 @@ bool VaapiWrapper::CreateSurfaces(
+   DCHECK(va_surfaces->empty());
+ 
+   va_surfaces->resize(num_surfaces);
+-  VASurfaceAttrib attribute;
+-  UNSAFE_TODO(memset(&attribute, 0, sizeof(attribute)));
+-  attribute.type = VASurfaceAttribUsageHint;
+-  attribute.flags = VA_SURFACE_ATTRIB_SETTABLE;
+-  attribute.value.type = VAGenericValueTypeInteger;
+-  attribute.value.value.i = 0;
++  VASurfaceAttrib attribs[2];
++  unsigned int num_attribs = 1u;
++  UNSAFE_TODO(memset(attribs, 0, sizeof(attribs)));
++  attribs[0].type = VASurfaceAttribUsageHint;
++  attribs[0].flags = VA_SURFACE_ATTRIB_SETTABLE;
++  attribs[0].value.type = VAGenericValueTypeInteger;
++  attribs[0].value.value.i = 0;
+   for (SurfaceUsageHint usage_hint : usage_hints)
+-    attribute.value.value.i |= static_cast<int32_t>(usage_hint);
+-  static_assert(std::is_same<decltype(attribute.value.value.i), int32_t>::value,
+-                "attribute.value.value.i is not int32_t");
++    attribs[0].value.value.i |= static_cast<int32_t>(usage_hint);
++  static_assert(std::is_same<decltype(attribs[0].value.value.i), int32_t>::value,
++                "attribs[0].value.value.i is not int32_t");
+   static_assert(std::is_same<std::underlying_type<SurfaceUsageHint>::type,
+                              int32_t>::value,
+                 "The underlying type of SurfaceUsageHint is not int32_t");
+ 
++  // On Intel i965 (Haswell/Broadwell/Ivy), i965_CreateSurfaces2 leaves
++  // obj_surface->bo == NULL lazily unless VASurfaceAttribPixelFormat is
++  // explicitly supplied, causing vaExportSurfaceHandle to fail with
++  // VA_STATUS_ERROR_INVALID_SURFACE. Proactively supply NV12 / BGRA.
++  bool injected_i965_fourcc = false;
++  if (GetImplementationType() == VAImplementation::kIntelI965) {
++    if (va_format == VA_RT_FORMAT_YUV420) {
++      attribs[1].type = VASurfaceAttribPixelFormat;
++      attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
++      attribs[1].value.type = VAGenericValueTypeInteger;
++      attribs[1].value.value.i = base::checked_cast<int32_t>(VA_FOURCC_NV12);
++      num_attribs = 2u;
++      injected_i965_fourcc = true;
++    } else if (va_format == VA_RT_FORMAT_RGB32) {
++      attribs[1].type = VASurfaceAttribPixelFormat;
++      attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
++      attribs[1].value.type = VAGenericValueTypeInteger;
++      attribs[1].value.value.i = base::checked_cast<int32_t>(VA_FOURCC_BGRA);
++      num_attribs = 2u;
++      injected_i965_fourcc = true;
++    }
++  }
++
+   VAStatus va_res;
+   {
+     base::AutoLockMaybe auto_lock(va_lock_.get());
+     va_res = vaCreateSurfaces(
+         va_display_, va_format, base::checked_cast<unsigned int>(size.width()),
+         base::checked_cast<unsigned int>(size.height()), va_surfaces->data(),
+-        num_surfaces, &attribute, 1u);
++        num_surfaces, attribs, num_attribs);
++    if (va_res != VA_STATUS_SUCCESS && injected_i965_fourcc &&
++        va_format == VA_RT_FORMAT_YUV420) {
++      va_res = vaCreateSurfaces(
++          va_display_, va_format, base::checked_cast<unsigned int>(size.width()),
++          base::checked_cast<unsigned int>(size.height()), va_surfaces->data(),
++          num_surfaces, attribs, 1u);
++    }
++    if (va_res != VA_STATUS_SUCCESS && va_format == VA_RT_FORMAT_RGB32 &&
++        (GetImplementationType() == VAImplementation::kIntelI965 ||
++         va_res == VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT)) {
++      // Intel i965 / Haswell requires explicit BGRA/BGRX pixel format fallback
++      // when generic VA_RT_FORMAT_RGB32 surface allocation is rejected.
++      constexpr uint32_t kRgb32FallbackFourccs[] = {VA_FOURCC_BGRA,
++                                                    VA_FOURCC_BGRX};
++      for (uint32_t fallback_fourcc : kRgb32FallbackFourccs) {
++        if (injected_i965_fourcc && fallback_fourcc == VA_FOURCC_BGRA) {
++          continue;
++        }
++        attribs[1].type = VASurfaceAttribPixelFormat;
++        attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
++        attribs[1].value.type = VAGenericValueTypeInteger;
++        attribs[1].value.value.i =
++            base::checked_cast<int32_t>(fallback_fourcc);
++        va_res = vaCreateSurfaces(
++            va_display_, va_format,
++            base::checked_cast<unsigned int>(size.width()),
++            base::checked_cast<unsigned int>(size.height()),
++            va_surfaces->data(), num_surfaces, attribs, 2u);
++        if (va_res == VA_STATUS_SUCCESS) {
++          break;
++        }
++      }
++    }
+   }
+   VA_LOG_ON_ERROR(va_res, VaapiFunctions::kVACreateSurfaces_Allocating);
+   return va_res == VA_STATUS_SUCCESS;
+@@ -3611,19 +3752,85 @@ VaapiWrapper::CreateScopedVASurfaces(
+   for (SurfaceUsageHint usage_hint : usage_hints)
+     attribs[0].value.value.i |= static_cast<int32_t>(usage_hint);
+ 
++  bool injected_i965_fourcc = false;
+   if (va_fourcc) {
++    uint32_t effective_fourcc = *va_fourcc;
++    if (GetImplementationType() == VAImplementation::kIntelI965 &&
++        va_rt_format == VA_RT_FORMAT_RGB32) {
++      if (effective_fourcc == VA_FOURCC_ARGB) {
++        effective_fourcc = VA_FOURCC_BGRA;
++      } else if (effective_fourcc == VA_FOURCC('X', 'R', 'G', 'B')) {
++        effective_fourcc = VA_FOURCC_BGRX;
++      }
++    }
+     num_attribs += 1;
+     attribs[1].type = VASurfaceAttribPixelFormat;
+     attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
+     attribs[1].value.type = VAGenericValueTypeInteger;
+-    attribs[1].value.value.i = base::checked_cast<int32_t>(*va_fourcc);
++    attribs[1].value.value.i = base::checked_cast<int32_t>(effective_fourcc);
++  } else if (GetImplementationType() == VAImplementation::kIntelI965) {
++    // Proactively append VASurfaceAttribPixelFormat on i965 allocate mode so
++    // obj_surface->bo is allocated eagerly for subsequent vaExportSurfaceHandle.
++    if (va_rt_format == VA_RT_FORMAT_YUV420) {
++      num_attribs += 1;
++      attribs[1].type = VASurfaceAttribPixelFormat;
++      attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
++      attribs[1].value.type = VAGenericValueTypeInteger;
++      attribs[1].value.value.i = base::checked_cast<int32_t>(VA_FOURCC_NV12);
++      injected_i965_fourcc = true;
++    } else if (va_rt_format == VA_RT_FORMAT_RGB32) {
++      num_attribs += 1;
++      attribs[1].type = VASurfaceAttribPixelFormat;
++      attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
++      attribs[1].value.type = VAGenericValueTypeInteger;
++      attribs[1].value.value.i = base::checked_cast<int32_t>(VA_FOURCC_BGRA);
++      injected_i965_fourcc = true;
++    }
+   }
+   base::AutoLockMaybe auto_lock(va_lock_.get());
+   std::vector<VASurfaceID> va_surface_ids(num_surfaces, VA_INVALID_ID);
+-  const VAStatus va_res = vaCreateSurfaces(
++  VAStatus va_res = vaCreateSurfaces(
+       va_display_, va_rt_format, base::checked_cast<unsigned int>(size.width()),
+       base::checked_cast<unsigned int>(size.height()), va_surface_ids.data(),
+       num_surfaces, attribs, num_attribs);
++  if (va_res != VA_STATUS_SUCCESS && injected_i965_fourcc &&
++      va_rt_format == VA_RT_FORMAT_YUV420) {
++    va_res = vaCreateSurfaces(
++        va_display_, va_rt_format, base::checked_cast<unsigned int>(size.width()),
++        base::checked_cast<unsigned int>(size.height()), va_surface_ids.data(),
++        num_surfaces, attribs, 1u);
++  }
++  if (va_res != VA_STATUS_SUCCESS && va_rt_format == VA_RT_FORMAT_RGB32 &&
++      (GetImplementationType() == VAImplementation::kIntelI965 ||
++       va_res == VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT)) {
++    std::vector<uint32_t> fallback_fourccs;
++    if (va_fourcc && *va_fourcc == VA_FOURCC_ARGB) {
++      fallback_fourccs = {VA_FOURCC_BGRA, VA_FOURCC_BGRX};
++    } else if (va_fourcc && *va_fourcc == VA_FOURCC('X', 'R', 'G', 'B')) {
++      fallback_fourccs = {VA_FOURCC_BGRX, VA_FOURCC_BGRA};
++    } else {
++      fallback_fourccs = {VA_FOURCC_BGRA, VA_FOURCC_BGRX};
++    }
++    for (uint32_t fallback_fourcc : fallback_fourccs) {
++      if (num_attribs == 2u &&
++          attribs[1].value.value.i ==
++              base::checked_cast<int32_t>(fallback_fourcc)) {
++        continue;
++      }
++      attribs[1].type = VASurfaceAttribPixelFormat;
++      attribs[1].flags = VA_SURFACE_ATTRIB_SETTABLE;
++      attribs[1].value.type = VAGenericValueTypeInteger;
++      attribs[1].value.value.i = base::checked_cast<int32_t>(fallback_fourcc);
++      va_res = vaCreateSurfaces(
++          va_display_, va_rt_format,
++          base::checked_cast<unsigned int>(size.width()),
++          base::checked_cast<unsigned int>(size.height()),
++          va_surface_ids.data(), num_surfaces, attribs, 2u);
++      if (va_res == VA_STATUS_SUCCESS) {
++        break;
++      }
++    }
++  }
+   VA_SUCCESS_OR_RETURN(va_res, VaapiFunctions::kVACreateSurfaces_Allocating,
+                        std::vector<std::unique_ptr<ScopedVASurface>>{});
+ 
+diff --git a/media/mojo/services/gpu_mojo_media_client_linux.cc b/media/mojo/services/gpu_mojo_media_client_linux.cc
+index 1694ea29df..b0b1e2afaa 100644
+--- a/media/mojo/services/gpu_mojo_media_client_linux.cc
++++ b/media/mojo/services/gpu_mojo_media_client_linux.cc
+@@ -5,11 +5,15 @@
+ #include "media/mojo/services/gpu_mojo_media_client.h"
+ 
+ #include <algorithm>
++#include <string>
+ 
++#include "base/environment.h"
+ #include "base/metrics/histogram_functions.h"
++#include "base/strings/string_util.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "components/viz/common/resources/shared_image_format.h"
+ #include "gpu/config/gpu_feature_info.h"
++#include "gpu/config/gpu_info.h"
+ #include "media/base/audio_decoder.h"
+ #include "media/base/audio_encoder.h"
+ #include "media/base/decoder.h"
+@@ -38,12 +42,81 @@ VideoDecoderType GetPreferredLinuxDecoderImplementation() {
+   return ActiveLinuxVideoDecoderType();
+ }
+ 
++bool IsIntelLegacyGen6To8Device(const gpu::GPUInfo::GPUDevice& dev) {
++  if (dev.vendor_id != 0x8086u || dev.device_id == 0u) {
++    return false;
++  }
++  const uint32_t prefix = dev.device_id & 0xff00u;
++  return prefix == 0x0100u || prefix == 0x0400u || prefix == 0x0a00u ||
++         prefix == 0x0c00u || prefix == 0x0d00u || prefix == 0x1600u;
++}
++
++bool MatchesLegacyIntelI965OrCrocusString(std::string_view text) {
++  if (text.empty()) {
++    return false;
++  }
++  const std::string lower = base::ToLowerASCII(std::string(text));
++  return lower.find("i965") != std::string::npos ||
++         lower.find("crocus") != std::string::npos ||
++         lower.find("haswell") != std::string::npos ||
++         lower.find("ivybridge") != std::string::npos ||
++         lower.find("sandybridge") != std::string::npos ||
++         lower.find("broadwell") != std::string::npos ||
++         lower.find("iris pro 5200") != std::string::npos ||
++         lower.find("p5200") != std::string::npos;
++}
++
++// Detects Intel Gen6-Gen8 (Haswell/Broadwell/Ivy/Sandy) using libva-i965 /
++// Mesa crocus — including Dual-GPU laptops where active GPU is NVIDIA while
++// VA-API runs on the secondary Intel i965 render node. Preserves Zero-Copy
++// NV12/P010 for Tier 2 (iHD/radeonsi) & Tier 3 GPUs.
++bool ShouldPreferVppAr24ForLegacyIntelI965(const gpu::GPUInfo& gpu_info) {
++  if (auto env = base::Environment::Create()) {
++    if (std::optional<std::string> drv = env->GetVar("LIBVA_DRIVER_NAME");
++        drv && base::EqualsCaseInsensitiveASCII(*drv, "i965")) {
++      return true;
++    }
++  }
++  if (MatchesLegacyIntelI965OrCrocusString(gpu_info.gl_renderer)) {
++    return true;
++  }
++  const gpu::GPUInfo::GPUDevice& active = gpu_info.active_gpu();
++  if (IsIntelLegacyGen6To8Device(active) ||
++      MatchesLegacyIntelI965OrCrocusString(active.driver_vendor) ||
++      MatchesLegacyIntelI965OrCrocusString(active.device_string)) {
++    return true;
++  }
++  if (IsIntelLegacyGen6To8Device(gpu_info.gpu) ||
++      MatchesLegacyIntelI965OrCrocusString(gpu_info.gpu.driver_vendor) ||
++      MatchesLegacyIntelI965OrCrocusString(gpu_info.gpu.device_string)) {
++    return true;
++  }
++  if (active.vendor_id == 0x10deu) {
++    for (const auto& sec : gpu_info.secondary_gpus) {
++      if (IsIntelLegacyGen6To8Device(sec) ||
++          MatchesLegacyIntelI965OrCrocusString(sec.device_string)) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
+ std::vector<Fourcc> GetPreferredRenderableFourccs(
+     const gpu::GpuPreferences& gpu_preferences,
+-    const gpu::GpuFeatureInfo& gpu_feature_info) {
++    const gpu::GpuFeatureInfo& gpu_feature_info,
++    const gpu::GPUInfo& gpu_info) {
+   std::vector<Fourcc> renderable_fourccs;
++  const bool prefer_vpp_ar24 = ShouldPreferVppAr24ForLegacyIntelI965(gpu_info);
++  if (prefer_vpp_ar24) {
++    // Route legacy Intel i965/crocus cleanly through hardware VA-API VPP
++    // NV12->AR24/BGRA to avoid zero-copy NV12 GBM allocation failures.
++    renderable_fourccs.emplace_back(Fourcc::AR24);
++    renderable_fourccs.emplace_back(Fourcc::BGR4);
++    return renderable_fourccs;
++  }
+ #if BUILDFLAG(ENABLE_VULKAN)
+-  // Support for zero-copy NV12/P010 textures preferentially.
++  // Support for zero-copy NV12/P010 textures preferentially on Tier 2/3 GPUs.
+   if (gpu_preferences.gr_context_type == gpu::GrContextType::kVulkan) {
+     renderable_fourccs.emplace_back(Fourcc::NV12);
+     renderable_fourccs.emplace_back(Fourcc::P010);
+@@ -70,7 +143,7 @@ std::vector<Fourcc> GetPreferredRenderableFourccs(
+     }
+ #endif  // BUILDFLAG(IS_OZONE)
+ 
+-  // Support 1-copy argb textures.
++  // Support 1-copy argb/bgra fallback textures (AR24 / BGR4).
+   //
+   // TODO(crbug.com/349428388): For VP9 Profile2 and HEVC Main 10 10-bit video,
+   // the current implementation requires additional VPP to convert the NV12/P010
+@@ -178,7 +251,8 @@ class GpuMojoMediaClientLinux final : public GpuMojoMediaClient {
+         return VideoDecoderPipeline::Create(
+             gpu_workarounds_, traits.task_runner, /*frame_pool=*/nullptr,
+             std::move(frame_converter),
+-            GetPreferredRenderableFourccs(gpu_preferences_, gpu_feature_info_),
++            GetPreferredRenderableFourccs(gpu_preferences_, gpu_feature_info_,
++                                          gpu_info_),
+             traits.media_log->Clone(), std::move(traits.oop_video_decoder),
+             /*in_video_decoder_process=*/false);
+       }
+@@ -190,7 +264,8 @@ class GpuMojoMediaClientLinux final : public GpuMojoMediaClient {
+         return VideoDecoderPipeline::Create(
+             gpu_workarounds_, traits.task_runner, std::move(frame_pool),
+             std::move(frame_converter),
+-            GetPreferredRenderableFourccs(gpu_preferences_, gpu_feature_info_),
++            GetPreferredRenderableFourccs(gpu_preferences_, gpu_feature_info_,
++                                          gpu_info_),
+             traits.media_log->Clone(), /*oop_video_decoder=*/{},
+             /*in_video_decoder_process=*/false);
+       }

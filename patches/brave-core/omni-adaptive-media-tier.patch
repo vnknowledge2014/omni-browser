@@ -1,0 +1,466 @@
+diff --git a/browser/profiles/brave_renderer_updater.cc b/browser/profiles/brave_renderer_updater.cc
+index fd7f29f..2a1e136 100644
+--- a/browser/profiles/brave_renderer_updater.cc
++++ b/browser/profiles/brave_renderer_updater.cc
+@@ -5,20 +5,31 @@
+ 
+ #include "brave/browser/profiles/brave_renderer_updater.h"
+ 
++#include <string>
+ #include <utility>
+ 
++#include "base/cpu.h"
++#include "base/environment.h"
+ #include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
+ #include "brave/common/brave_renderer_configuration.mojom.h"
+ #include "brave/components/brave_shields/core/common/pref_names.h"
+ #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
+ #include "brave/components/constants/pref_names.h"
+ #include "brave/components/de_amp/browser/de_amp_util.h"
+ #include "brave/components/de_amp/common/pref_names.h"
++#include "brave/components/omni_shell/common/omni_media_hardware_tier.h"
+ #include "brave/components/playlist/core/common/buildflags/buildflags.h"
++#include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/prefs/pref_service.h"
++#include "content/public/browser/browser_thread.h"
++#include "content/public/browser/gpu_data_manager.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "extensions/buildflags/buildflags.h"
++#include "gpu/config/gpu_info.h"
+ #include "ipc/ipc_channel_proxy.h"
+ #include "third_party/widevine/cdm/buildflags.h"
+ 
+@@ -107,6 +118,14 @@ BraveRendererUpdater::BraveRendererUpdater(
+         brave_shields::prefs::kOmniYouTubeAdblockEnabled,
+         base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
+                             base::Unretained(this)));
++    local_state_change_registrar_.Add(
++        brave_shields::prefs::kOmniMediaCodecPolicy,
++        base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
++                            base::Unretained(this)));
++    local_state_change_registrar_.Add(
++        brave_shields::prefs::kOmniYouTubeAudioOnlyMode,
++        base::BindRepeating(&BraveRendererUpdater::UpdateAllRenderers,
++                            base::Unretained(this)));
+ #if BUILDFLAG(ENABLE_WIDEVINE)
+     widevine_enabled_.Init(kWidevineEnabled, local_state_);
+     local_state_change_registrar_.Add(
+@@ -116,6 +135,13 @@ BraveRendererUpdater::BraveRendererUpdater(
+ #endif
+   }
+ 
++  ui_weak_this_ = weak_factory_.GetWeakPtr();
++  last_media_hardware_tier_ = ComputeMediaHardwareTier();
++  if (content::GpuDataManager::Initialized()) {
++    content::GpuDataManager::GetInstance()->AddObserver(this);
++    observing_gpu_data_manager_ = true;
++  }
++
+ #if BUILDFLAG(ENABLE_PLAYLIST)
+   pref_change_registrar_.Add(
+       playlist::kPlaylistEnabledPref,
+@@ -124,7 +150,165 @@ BraveRendererUpdater::BraveRendererUpdater(
+ #endif  // BUILDFLAG(ENABLE_PLAYLIST)
+ }
+ 
+-BraveRendererUpdater::~BraveRendererUpdater() = default;
++BraveRendererUpdater::~BraveRendererUpdater() {
++  if (observing_gpu_data_manager_ && content::GpuDataManager::Initialized()) {
++    content::GpuDataManager::GetInstance()->RemoveObserver(this);
++  }
++}
++
++void BraveRendererUpdater::OnGpuInfoUpdate() {
++  if (content::BrowserThread::CurrentlyOn(content::BrowserThread::UI)) {
++    MaybeUpdateMediaHardwareTierOnUIThread();
++    return;
++  }
++  content::GetUIThreadTaskRunner({})->PostTask(
++      FROM_HERE,
++      base::BindOnce(&BraveRendererUpdater::MaybeUpdateMediaHardwareTierOnUIThread,
++                     ui_weak_this_));
++}
++
++void BraveRendererUpdater::MaybeUpdateMediaHardwareTierOnUIThread() {
++  const int tier = ComputeMediaHardwareTier();
++  if (tier != last_media_hardware_tier_) {
++    last_media_hardware_tier_ = tier;
++    UpdateAllRenderers();
++  }
++}
++
++int BraveRendererUpdater::ComputeMediaHardwareTier() const {
++  omni_shell::OmniMediaHardwareInput input;
++
++  bool used_env_override = false;
++  if (auto env = base::Environment::Create()) {
++    if (std::optional<std::string> raw =
++            env->GetVar("OMNI_FORCE_HW_MEDIA_SNAPSHOT_JSON");
++        raw && !raw->empty()) {
++      if (auto sim = base::JSONReader::ReadDict(
++              *raw, base::JSON_PARSE_CHROMIUM_EXTENSIONS)) {
++        auto parse_u32 = [&](std::string_view k1, std::string_view k2) -> uint32_t {
++          const base::Value* v = sim->Find(k1);
++          if (!v) {
++            v = sim->Find(k2);
++          }
++          if (!v) {
++            return 0u;
++          }
++          if (v->is_int()) {
++            return v->GetInt() > 0 ? static_cast<uint32_t>(v->GetInt()) : 0u;
++          }
++          if (v->is_double()) {
++            return v->GetDouble() > 0 ? static_cast<uint32_t>(v->GetDouble()) : 0u;
++          }
++          if (v->is_string()) {
++            std::string s(base::TrimWhitespaceASCII(v->GetString(), base::TRIM_ALL));
++            uint32_t out = 0u;
++            if (base::StartsWith(s, "0x", base::CompareCase::INSENSITIVE_ASCII)) {
++              if (base::HexStringToUInt(s, &out)) {
++                return out;
++              }
++            } else if (base::StringToUint(s, &out)) {
++              return out;
++            }
++          }
++          return 0u;
++        };
++        auto find_str = [&](std::string_view k1, std::string_view k2) -> std::string {
++          if (const std::string* s = sim->FindString(k1)) {
++            return *s;
++          }
++          if (const std::string* s = sim->FindString(k2)) {
++            return *s;
++          }
++          return "";
++        };
++        auto find_bool = [&](std::string_view k1, std::string_view k2) -> bool {
++          if (std::optional<bool> b = sim->FindBool(k1)) {
++            return *b;
++          }
++          if (std::optional<bool> b = sim->FindBool(k2)) {
++            return *b;
++          }
++          return false;
++        };
++
++        input.vendor_id = parse_u32("vendorId", "vendor_id");
++        input.device_id = parse_u32("deviceId", "device_id");
++        input.gpu_renderer = find_str("gpuRenderer", "gpu_renderer");
++        input.gpu_driver = find_str("gpuDriver", "gpu_driver");
++        input.cpu_brand = find_str("cpuBrand", "cpu_brand");
++        input.has_hw_av1 = find_bool("hasHwAv1", "has_hw_av1");
++        input.has_hw_vp9 = find_bool("hasHwVp9", "has_hw_vp9");
++        input.has_hw_hevc = find_bool("hasHwHevc", "has_hw_hevc");
++        input.has_hw_h264 = find_bool("hasHwH264", "has_hw_h264");
++        input.is_linux = find_bool("isLinux", "is_linux");
++        input.is_mac = find_bool("isMac", "is_mac");
++        input.is_win = find_bool("isWin", "is_win");
++        used_env_override = true;
++      }
++    }
++  }
++
++  if (!used_env_override) {
++#if BUILDFLAG(IS_LINUX)
++    input.is_linux = true;
++#elif BUILDFLAG(IS_MAC)
++    input.is_mac = true;
++#elif BUILDFLAG(IS_WIN)
++    input.is_win = true;
++#endif
++    const base::CPU cpu;
++    input.cpu_brand =
++        std::string(base::TrimWhitespaceASCII(cpu.cpu_brand(), base::TRIM_ALL));
++
++    if (content::GpuDataManager::Initialized()) {
++      const gpu::GPUInfo gpu_info =
++          content::GpuDataManager::GetInstance()->GetGPUInfo();
++      const gpu::GPUInfo::GPUDevice& active = gpu_info.active_gpu();
++      const gpu::GPUInfo::GPUDevice& primary =
++          active.vendor_id != 0 ? active : gpu_info.gpu;
++      input.vendor_id = primary.vendor_id;
++      input.device_id = primary.device_id;
++      if (!gpu_info.gl_renderer.empty()) {
++        input.gpu_renderer = gpu_info.gl_renderer;
++      } else if (!primary.device_string.empty()) {
++        input.gpu_renderer = primary.device_string;
++      } else if (!primary.vendor_string.empty()) {
++        input.gpu_renderer = primary.vendor_string;
++      }
++      std::string drv = primary.driver_vendor;
++      if (!primary.driver_version.empty()) {
++        if (!drv.empty()) {
++          drv += " ";
++        }
++        drv += primary.driver_version;
++      }
++      input.gpu_driver =
++          std::string(base::TrimWhitespaceASCII(drv, base::TRIM_ALL));
++
++      for (const auto& prof :
++           gpu_info.video_decode_accelerator_supported_profiles) {
++        if (prof.profile >= gpu::AV1PROFILE_PROFILE_MAIN &&
++            prof.profile <= gpu::AV1PROFILE_PROFILE_PRO) {
++          input.has_hw_av1 = true;
++        } else if (prof.profile >= gpu::VP9PROFILE_PROFILE0 &&
++                   prof.profile <= gpu::VP9PROFILE_PROFILE3) {
++          input.has_hw_vp9 = true;
++        } else if ((prof.profile >= gpu::HEVCPROFILE_MAIN &&
++                    prof.profile <= gpu::HEVCPROFILE_MAIN_STILL_PICTURE) ||
++                   (prof.profile >= gpu::HEVCPROFILE_REXT &&
++                    prof.profile <=
++                        gpu::HEVCPROFILE_HIGH_THROUGHPUT_SCREEN_EXTENDED)) {
++          input.has_hw_hevc = true;
++        } else if (prof.profile >= gpu::H264PROFILE_BASELINE &&
++                   prof.profile <= gpu::H264PROFILE_MULTIVIEWHIGH) {
++          input.has_hw_h264 = true;
++        }
++      }
++    }
++  }
++
++  return static_cast<int>(omni_shell::ClassifyMediaHardwareTier(input));
++}
+ 
+ void BraveRendererUpdater::InitializeRenderer(
+     content::RenderProcessHost* render_process_host) {
+@@ -316,6 +500,20 @@ void BraveRendererUpdater::UpdateRenderer(
+       !local_state_ ||
+       local_state_->GetBoolean(
+           brave_shields::prefs::kOmniYouTubeAdblockEnabled);
++  last_media_hardware_tier_ = ComputeMediaHardwareTier();
++  params->media_hardware_tier = last_media_hardware_tier_;
++  params->media_codec_policy =
++      (local_state_ &&
++       local_state_->FindPreference(
++           brave_shields::prefs::kOmniMediaCodecPolicy))
++          ? local_state_->GetString(brave_shields::prefs::kOmniMediaCodecPolicy)
++          : "auto";
++  params->youtube_audio_only =
++      local_state_ &&
++      local_state_->FindPreference(
++          brave_shields::prefs::kOmniYouTubeAudioOnlyMode) &&
++      local_state_->GetBoolean(
++          brave_shields::prefs::kOmniYouTubeAudioOnlyMode);
+ 
+   (*renderer_configuration)->SetConfiguration(std::move(params));
+ }
+diff --git a/browser/profiles/brave_renderer_updater.h b/browser/profiles/brave_renderer_updater.h
+index 3f83f53..8f5800a 100644
+--- a/browser/profiles/brave_renderer_updater.h
++++ b/browser/profiles/brave_renderer_updater.h
+@@ -9,11 +9,13 @@
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
+ #include "brave/common/brave_renderer_configuration.mojom-forward.h"
+ #include "brave/components/brave_wallet/common/buildflags/buildflags.h"
+ #include "components/keyed_service/core/keyed_service.h"
+ #include "components/prefs/pref_change_registrar.h"
+ #include "components/prefs/pref_member.h"
++#include "content/public/browser/gpu_data_manager_observer.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+ 
+ class Profile;
+@@ -28,7 +30,8 @@ namespace content {
+ class RenderProcessHost;
+ }
+ 
+-class BraveRendererUpdater : public KeyedService {
++class BraveRendererUpdater : public KeyedService,
++                             public content::GpuDataManagerObserver {
+  public:
+   BraveRendererUpdater(Profile* profile,
+ #if BUILDFLAG(ENABLE_BRAVE_WALLET)
+@@ -42,6 +45,9 @@ class BraveRendererUpdater : public KeyedService {
+   // Initialize a newly-started renderer process.
+   void InitializeRenderer(content::RenderProcessHost* render_process_host);
+ 
++  // content::GpuDataManagerObserver:
++  void OnGpuInfoUpdate() override;
++
+  private:
+   std::vector<mojo::AssociatedRemote<brave::mojom::BraveRendererConfiguration>>
+   GetRendererConfigurations();
+@@ -65,6 +71,9 @@ class BraveRendererUpdater : public KeyedService {
+       mojo::AssociatedRemote<brave::mojom::BraveRendererConfiguration>*
+           renderer_configuration);
+ 
++  void MaybeUpdateMediaHardwareTierOnUIThread();
++  int ComputeMediaHardwareTier() const;
++
+   raw_ptr<Profile> profile_ = nullptr;
+ #if BUILDFLAG(ENABLE_BRAVE_WALLET)
+   raw_ptr<brave_wallet::KeyringService> keyring_service_ = nullptr;
+@@ -85,6 +94,10 @@ class BraveRendererUpdater : public KeyedService {
+   bool is_wallet_allowed_for_context_ = false;
+   bool is_wallet_created_ = false;
+ #endif
++  int last_media_hardware_tier_ = 0;
++  bool observing_gpu_data_manager_ = false;
++  base::WeakPtr<BraveRendererUpdater> ui_weak_this_;
++  base::WeakPtrFactory<BraveRendererUpdater> weak_factory_{this};
+ };
+ 
+ #endif  // BRAVE_BROWSER_PROFILES_BRAVE_RENDERER_UPDATER_H_
+diff --git a/browser/sources.gni b/browser/sources.gni
+index 5257428..f8df448 100644
+--- a/browser/sources.gni
++++ b/browser/sources.gni
+@@ -233,6 +233,7 @@ brave_chrome_browser_deps = [
+   "//brave/components/ntp_background_images/buildflags",
+   "//brave/components/ntp_background_images/common",
+   "//brave/components/ntp_tiles",
++  "//brave/components/omni_shell/common",
+   "//brave/components/p3a",
+   "//brave/components/p3a_utils",
+   "//brave/components/password_strength_meter:mojom",
+@@ -331,6 +332,7 @@ brave_chrome_browser_deps = [
+   "//content/public/browser",
+   "//content/public/common",
+   "//extensions/buildflags",
++  "//gpu/config",
+   "//mojo/public/cpp/bindings",
+   "//net",
+   "//services/metrics/public/cpp:metrics_cpp",
+@@ -584,6 +586,12 @@ if (is_mac) {
+   brave_chrome_framework_contents = []
+ }
+ 
++if (is_linux) {
++  brave_chrome_browser_deps += [
++    "//brave/browser/ui/omni_shell:omni_shell_delegate",
++  ]
++}
++
+ if (enable_sparkle) {
+   brave_chrome_browser_sources += [
+     "//brave/browser/mac/sparkle_glue.h",
+diff --git a/common/brave_renderer_configuration.mojom b/common/brave_renderer_configuration.mojom
+index 7c45375..8ce660e 100644
+--- a/common/brave_renderer_configuration.mojom
++++ b/common/brave_renderer_configuration.mojom
+@@ -25,6 +25,9 @@ struct DynamicParams {
+   bool widevine_enabled = false;
+   bool playlist_enabled = false;
+   bool youtube_adblock_enabled = true;
++  int32 media_hardware_tier = 0;
++  string media_codec_policy = "auto";
++  bool youtube_audio_only = false;
+ };
+ 
+ // Configures the renderer.
+diff --git a/components/brave_shields/content/browser/ad_block_service.cc b/components/brave_shields/content/browser/ad_block_service.cc
+index 3c3b567..8685e9a 100644
+--- a/components/brave_shields/content/browser/ad_block_service.cc
++++ b/components/brave_shields/content/browser/ad_block_service.cc
+@@ -483,6 +483,8 @@ void RegisterPrefsForAdBlockService(PrefRegistrySimple* registry) {
+   registry->RegisterBooleanPref(prefs::kAdBlockDebugMode, false);
+   registry->RegisterBooleanPref(prefs::kOmniYouTubeAdblockEnabled, true);
+   registry->RegisterIntegerPref(prefs::kOmniAdGuardProvisionedVersion, 0);
++  registry->RegisterStringPref(prefs::kOmniMediaCodecPolicy, "auto");
++  registry->RegisterBooleanPref(prefs::kOmniYouTubeAudioOnlyMode, false);
+ }
+ 
+ void RegisterPrefsForAdBlockServiceForMigration(PrefRegistrySimple* registry) {
+diff --git a/components/brave_shields/core/common/pref_names.h b/components/brave_shields/core/common/pref_names.h
+index 304088e..d043659 100644
+--- a/components/brave_shields/core/common/pref_names.h
++++ b/components/brave_shields/core/common/pref_names.h
+@@ -56,6 +56,9 @@ inline constexpr char kOmniYouTubeAdblockEnabled[] =
+     "omni.shields.youtube_adblock_enabled";
+ inline constexpr char kOmniAdGuardProvisionedVersion[] =
+     "omni.shields.adguard_provisioned_version";
++inline constexpr char kOmniMediaCodecPolicy[] = "omni.media.codec_policy";
++inline constexpr char kOmniYouTubeAudioOnlyMode[] =
++    "omni.media.youtube_audio_only";
+ 
+ }  // namespace prefs
+ }  // namespace brave_shields
+diff --git a/renderer/brave_content_renderer_client.cc b/renderer/brave_content_renderer_client.cc
+index 9fd2b87..93fff9e 100644
+--- a/renderer/brave_content_renderer_client.cc
++++ b/renderer/brave_content_renderer_client.cc
+@@ -18,6 +18,7 @@
+ #include "brave/components/brave_vpn/common/buildflags/buildflags.h"
+ #include "brave/components/cosmetic_filters/renderer/cosmetic_filters_js_render_frame_observer.h"
+ #include "brave/components/misc_metrics/renderer/web3_metrics_render_frame_observer.h"
++#include "brave/components/omni_shell/common/omni_media_hardware_tier.h"
+ #include "brave/components/omni_shell/common/youtube_adblock_script.h"
+ #include "brave/components/playlist/core/common/buildflags/buildflags.h"
+ #include "brave/components/script_injector/renderer/script_injector_render_frame_observer.h"
+@@ -299,7 +300,7 @@ BraveContentRendererClient::GetSupportedKeySystems(
+ 
+ void BraveContentRendererClient::RunScriptsAtDocumentStart(
+     content::RenderFrame* render_frame) {
+-  if (render_frame && BraveRenderThreadObserver::GetDynamicParams().youtube_adblock_enabled) {
++  if (render_frame) {
+     if (blink::WebLocalFrame* web_frame = render_frame->GetWebFrame();
+         web_frame && !web_frame->IsProvisional()) {
+       GURL doc_url(web_frame->GetDocument().Url());
+@@ -308,28 +309,38 @@ void BraveContentRendererClient::RunScriptsAtDocumentStart(
+         doc_url = url::Origin(web_frame->GetSecurityOrigin()).GetURL();
+       }
+       if (omni_shell::IsYouTubeAdblockEligibleUrl(doc_url)) {
+-        blink::WebContentSettingsClient* cs_client = nullptr;
+-        blink::WebLocalFrame* cur = web_frame;
+-        while (cur) {
+-          cs_client = cur->GetContentSettingsClient();
+-          if (cs_client && cs_client->HasContentSettingsRules()) {
+-            break;
++        const auto& dyn = BraveRenderThreadObserver::GetDynamicParams();
++        web_frame->ExecuteScript(blink::WebScriptSource(
++            blink::WebString::FromUtf8(
++                omni_shell::BuildYouTubeMediaHardwareScript(
++                    dyn.media_hardware_tier, dyn.media_codec_policy,
++                    dyn.youtube_audio_only))));
++
++        if (dyn.youtube_adblock_enabled) {
++          blink::WebContentSettingsClient* cs_client = nullptr;
++          blink::WebLocalFrame* cur = web_frame;
++          while (cur) {
++            cs_client = cur->GetContentSettingsClient();
++            if (cs_client && cs_client->HasContentSettingsRules()) {
++              break;
++            }
++            blink::WebFrame* parent = cur->Parent();
++            if (!parent || !parent->IsWebLocalFrame()) {
++              break;
++            }
++            cur = static_cast<blink::WebLocalFrame*>(parent);
+           }
+-          blink::WebFrame* parent = cur->Parent();
+-          if (!parent || !parent->IsWebLocalFrame()) {
+-            break;
++          const bool shields_allow_cosmetic =
++              !cs_client || !cs_client->HasContentSettingsRules() ||
++              cs_client->IsCosmeticFilteringEnabled();
++          if (shields_allow_cosmetic) {
++            web_frame->GetDocument().InsertStyleSheet(
++                blink::WebString::FromUtf8(omni_shell::kOmniYouTubeCosmeticCss),
++                nullptr, blink::WebCssOrigin::kUser);
++            web_frame->ExecuteScript(blink::WebScriptSource(
++                blink::WebString::FromUtf8(
++                    omni_shell::kOmniYouTubeAdPrunerJs)));
+           }
+-          cur = static_cast<blink::WebLocalFrame*>(parent);
+-        }
+-        const bool shields_allow_cosmetic =
+-            !cs_client || !cs_client->HasContentSettingsRules() ||
+-            cs_client->IsCosmeticFilteringEnabled();
+-        if (shields_allow_cosmetic) {
+-          web_frame->GetDocument().InsertStyleSheet(
+-              blink::WebString::FromUtf8(omni_shell::kOmniYouTubeCosmeticCss),
+-              nullptr, blink::WebCssOrigin::kUser);
+-          web_frame->ExecuteScript(blink::WebScriptSource(
+-              blink::WebString::FromUtf8(omni_shell::kOmniYouTubeAdPrunerJs)));
+         }
+       }
+     }

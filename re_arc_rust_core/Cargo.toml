@@ -1,0 +1,59 @@
+# Copyright (c) 2026 The Brave Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+[package]
+name = "re_arc_rust_core"
+version = "0.1.0"
+edition = "2021"
+authors = ["Re-Arc Project Team"]
+license = "Apache-2.0"
+description = "High-performance native core computation and memory-safe engine for Re-Arc Browser"
+publish = false
+
+[lib]
+name = "re_arc_rust_core"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[features]
+default = ["napi-addon"]
+napi-addon = ["dep:napi", "dep:napi-derive", "dep:napi-build"]
+
+[dependencies]
+adblock = { version = "0.13.5", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+nucleo-matcher = "0.3.1"
+lz4_flex = { version = "0.14.0", default-features = true, features = ["frame", "safe-decode", "safe-encode"] }
+zeroize = { version = "1.9.1", features = ["derive"] }
+napi = { version = "3.16.1", optional = true, default-features = false, features = ["napi8", "async", "tokio_rt", "tokio_sync", "serde-json"] }
+napi-derive = { version = "3.7.0", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+tokio = { version = "1.54.1", features = ["fs", "io-util", "macros", "net", "process", "rt", "rt-multi-thread", "sync", "time"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "http2", "charset", "socks", "stream"] }
+librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+sha2 = "0.11.1"
+rand = "0.10.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mach2 = "0.7.0"
+
+[build-dependencies]
+napi-build = { version = "2.1", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
+
+[profile.dev]
+opt-level = 1
+debug = true
+
+[profile.dev.package.adblock]
+opt-level = 3
