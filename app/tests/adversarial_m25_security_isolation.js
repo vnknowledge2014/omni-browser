@@ -855,7 +855,7 @@ async function runAll() {
 
     const fileAllowed = shouldBlockPrivateNetworkRequest({
       url: 'http://127.0.0.1:41234/stream',
-      initiatorUrl: 'file:///Users/mike/video.html',
+      initiatorUrl: 'file:///Users/example/video.html',
       resourceType: 'fetch',
       pnaEnabled: true,
     });

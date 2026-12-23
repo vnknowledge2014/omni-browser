@@ -123,12 +123,14 @@ std::vector<base::FilePath> CandidateDylibPaths() {
     paths.push_back(macos_dir.AppendASCII("libomni_gap_runtime.so"));
   }
 
-  paths.push_back(base::FilePath::FromUTF8Unsafe(
-      "/Users/mike/Documents/re-arc/omni_gap_runtime/target/release/"
-      "libomni_gap_runtime.dylib"));
-  paths.push_back(base::FilePath::FromUTF8Unsafe(
-      "/Users/mike/Documents/re-arc/omni_gap_runtime/target/release/"
-      "libomni_gap_runtime.so"));
+  base::FilePath cwd;
+  if (base::GetCurrentDirectory(&cwd)) {
+    base::FilePath release_dir = cwd.AppendASCII("omni_gap_runtime")
+                                     .AppendASCII("target")
+                                     .AppendASCII("release");
+    paths.push_back(release_dir.AppendASCII("libomni_gap_runtime.dylib"));
+    paths.push_back(release_dir.AppendASCII("libomni_gap_runtime.so"));
+  }
   return paths;
 }
 

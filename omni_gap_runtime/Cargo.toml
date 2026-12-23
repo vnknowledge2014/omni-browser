@@ -17,17 +17,17 @@ path = "src/bin/omni_gap_sidecar.rs"
 [dependencies]
 blake3 = "1.8.9"
 futures-util = "0.3.34"
-gap-core = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-core" }
-gap-ngc-browser = { path = "/Users/mike/Documents/GraphProtocol/adapters/gap-ngc-browser" }
-gap-ngc-computer = { path = "/Users/mike/Documents/GraphProtocol/adapters/gap-ngc-computer" }
-gap-ngc-sdk = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-ngc-sdk" }
-gap-proto = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-proto" }
-gap-route = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-route" }
-gap-s1 = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-s1" }
-gap-sec = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-sec" }
-gap-server = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-server", default-features = false, features = ["embed-minimal", "embed-ipc", "http3", "s1", "adapter-browser", "adapter-computer"] }
-gap-snapshot = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-snapshot" }
-gap-transport = { path = "/Users/mike/Documents/GraphProtocol/crates/gap-transport", default-features = false, features = ["embed-ipc", "http3"] }
+gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-ngc-browser = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-ngc-computer = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-ngc-sdk = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-proto = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-route = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-s1 = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce", default-features = false, features = ["embed-minimal", "embed-ipc", "http3", "s1", "adapter-browser", "adapter-computer"] }
+gap-snapshot = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
+gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce", default-features = false, features = ["embed-ipc", "http3"] }
 prost-types = "0.14.6"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

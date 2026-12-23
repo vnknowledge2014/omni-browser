@@ -38,3 +38,10 @@ app/native/omni-gap-sidecar
 /main.js
 .env
 .env.*
+
+# Python bytecode
+__pycache__/
+*.pyc
+
+# Local Cargo vendor/patch overrides
+omni_gap_runtime/.cargo/config.toml
