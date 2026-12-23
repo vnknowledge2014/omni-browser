@@ -30,7 +30,7 @@ use gap_core::runtime_profile::RuntimeTopology;
 use gap_core::snapshot::TrustTier;
 use gap_core::traits::BoxFuture;
 use gap_core::transport_mode::{
-    EndpointUri, HttpServerModeConfig, LocalIpcModeConfig, OfflineLanModeConfig,
+    EndpointScheme, EndpointUri, HttpServerModeConfig, LocalIpcModeConfig, OfflineLanModeConfig,
     TransportModesConfig, TransportOrigin,
 };
 use gap_s1::{
@@ -47,6 +47,7 @@ use gap_sec::authz::DEFAULT_CEDAR_SCHEMA;
 use gap_sec::crypto::{
     Ed25519VerifyingKey, base64_decode, base64url_decode, blake3_hash, hex_decode, hex_encode,
 };
+use gap_sec::manifest::ExecAllowList;
 use gap_sec::pairing::{HybridPeerPublicKey, PairingError, SasConfirmation};
 use gap_server::{EmbeddedGateway, EmbeddedGatewayBuilder, TransportModeController};
 use serde_json::{Value, json};
@@ -55,6 +56,411 @@ use uuid::Uuid;
 use crate::connector::{HostDispatcher, HostEmitFn, OmniBrowserConnector};
 
 pub const GAP_RUNTIME_VERSION: &str = "2.0.1";
+pub const GAP_PROTOCOL_REV: &str = "d39280af";
+
+const DECLARATIVE_PEER_TRANSPORTS: &[&str] = &["unix", "stdio", "ssh", "grpc", "http"];
+const RESERVED_BRANCH_IDS: &[&str] = &["browser", "browser_cua", "computer_cua"];
+
+#[derive(Debug, Clone)]
+struct LocalPeerConfig {
+    id: String,
+    transport: String,
+    endpoint: String,
+    enabled: bool,
+    args: Vec<String>,
+    sha256: Option<String>,
+    idle_ttl_ms: Option<u64>,
+    ssh_identity_file: Option<String>,
+    ssh_known_hosts_file: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct LocalPeerRuntimeState {
+    config: LocalPeerConfig,
+    status: String,
+    mounted: bool,
+    error: Option<String>,
+}
+
+fn toml_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0' => out.push_str("\\u0000"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn parse_optional_trimmed(obj: &Value, camel: &str, snake: &str) -> Option<String> {
+    obj.get(camel)
+        .or_else(|| obj.get(snake))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn parse_local_peers_config(cfg_val: &Value) -> Vec<LocalPeerConfig> {
+    let Some(arr) = cfg_val
+        .get("localPeers")
+        .or_else(|| cfg_val.get("local_peers"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|item| {
+            let obj = item.as_object()?;
+            let id = obj
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("")
+                .to_owned();
+            let transport = obj
+                .get("transport")
+                .and_then(Value::as_str)
+                .map(|s| s.trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            let endpoint = obj
+                .get("endpoint")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("")
+                .to_owned();
+            let enabled = obj
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let args = match obj.get("args") {
+                Some(Value::Array(list)) => list
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .filter(|s| !s.is_empty())
+                    .collect(),
+                Some(Value::String(s)) => s
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let sha256 = parse_optional_trimmed(item, "sha256", "sha256");
+            let idle_ttl_ms = obj
+                .get("idleTtlMs")
+                .or_else(|| obj.get("idle_ttl_ms"))
+                .and_then(Value::as_u64);
+            let ssh_identity_file =
+                parse_optional_trimmed(item, "sshIdentityFile", "ssh_identity_file");
+            let ssh_known_hosts_file =
+                parse_optional_trimmed(item, "sshKnownHostsFile", "ssh_known_hosts_file");
+            Some(LocalPeerConfig {
+                id,
+                transport,
+                endpoint,
+                enabled,
+                args,
+                sha256,
+                idle_ttl_ms,
+                ssh_identity_file,
+                ssh_known_hosts_file,
+            })
+        })
+        .collect()
+}
+
+fn render_local_peer_branch_toml(peer: &LocalPeerConfig) -> String {
+    let mut out = format!(
+        "\n[[branches]]\nid = \"{}\"\nprotocol = \"peer\"\n[branches.peer]\ntransport = \"{}\"\nendpoint = \"{}\"\n",
+        toml_escape(&peer.id),
+        toml_escape(&peer.transport),
+        toml_escape(&peer.endpoint),
+    );
+    if !peer.args.is_empty() {
+        let escaped_args: Vec<String> = peer
+            .args
+            .iter()
+            .map(|a| format!("\"{}\"", toml_escape(a)))
+            .collect();
+        out.push_str(&format!("args = [{}]\n", escaped_args.join(", ")));
+    }
+    if let Some(ref sha) = peer.sha256 {
+        out.push_str(&format!("sha256 = \"{}\"\n", toml_escape(sha)));
+    }
+    if let Some(ttl) = peer.idle_ttl_ms {
+        out.push_str(&format!("idle_ttl_ms = {ttl}\n"));
+    }
+    if let Some(ref id_file) = peer.ssh_identity_file {
+        out.push_str(&format!(
+            "ssh_identity_file = \"{}\"\n",
+            toml_escape(id_file)
+        ));
+    }
+    if let Some(ref kh_file) = peer.ssh_known_hosts_file {
+        out.push_str(&format!(
+            "ssh_known_hosts_file = \"{}\"\n",
+            toml_escape(kh_file)
+        ));
+    }
+    out
+}
+
+fn minimal_peer_validation_toml() -> String {
+    let key_hash = "0".repeat(64);
+    format!(
+        r#"
+profile = "dev"
+
+[auth]
+allow_anonymous = false
+
+[storage]
+sqlite_path = "/tmp/gap_validate.sqlite"
+
+[federation]
+node_id = "omni-browser-hub"
+max_hops = 4
+
+[[api_keys]]
+id = "validate"
+key_hash = "{key_hash}"
+tenant = "default"
+scopes = ["read"]
+"#
+    )
+}
+
+fn validate_local_peer_via_gap_config(
+    base_header_toml: &str,
+    peer: &LocalPeerConfig,
+) -> Result<String, String> {
+    if peer.id.trim().is_empty() {
+        return Err("local peer `id` must be non-empty".to_owned());
+    }
+    if RESERVED_BRANCH_IDS.contains(&peer.id.as_str()) {
+        return Err(format!(
+            "local peer id `{}` conflicts with reserved built-in branch",
+            peer.id
+        ));
+    }
+    if !DECLARATIVE_PEER_TRANSPORTS.contains(&peer.transport.as_str()) {
+        return Err(format!(
+            "unsupported peer transport `{}` (expected unix, stdio, ssh, grpc, or http)",
+            peer.transport
+        ));
+    }
+    let branch_toml = render_local_peer_branch_toml(peer);
+    let combined = format!("{base_header_toml}\n{branch_toml}");
+    GapConfig::from_toml_str(&combined)
+        .map(|_| branch_toml)
+        .map_err(|e| e.to_string())
+}
+
+fn local_peer_state_json(state: &LocalPeerRuntimeState) -> Value {
+    json!({
+        "id": state.config.id,
+        "transport": state.config.transport,
+        "endpoint": state.config.endpoint,
+        "enabled": state.config.enabled,
+        "args": state.config.args,
+        "sha256": state.config.sha256,
+        "idleTtlMs": state.config.idle_ttl_ms,
+        "sshIdentityFile": state.config.ssh_identity_file,
+        "sshKnownHostsFile": state.config.ssh_known_hosts_file,
+        "trustTier": "T2",
+        "status": state.status,
+        "mounted": state.mounted,
+        "error": state.error,
+    })
+}
+
+fn check_local_peer_os_health(peer: &LocalPeerConfig) -> (bool, &'static str, String) {
+    match peer.transport.as_str() {
+        "unix" => {
+            let parsed = match EndpointUri::parse(&peer.endpoint) {
+                Ok(uri) if uri.scheme() == EndpointScheme::Unix => uri,
+                Ok(_) => {
+                    return (
+                        false,
+                        "fail",
+                        "unix peer endpoint must use unix:///path/to.sock (FED-020)".to_owned(),
+                    );
+                }
+                Err(err) => return (false, "fail", format!("invalid unix URI: {}", err.reason)),
+            };
+            let Some(sock_path_str) = parsed.path() else {
+                return (
+                    false,
+                    "fail",
+                    "unix peer endpoint is missing socket path (FED-020)".to_owned(),
+                );
+            };
+            let sock_path = std::path::Path::new(sock_path_str);
+            let meta = match std::fs::symlink_metadata(sock_path) {
+                Ok(m) => m,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    return (
+                        true,
+                        "warn",
+                        format!("socket `{sock_path_str}` not yet listening (app offline)"),
+                    );
+                }
+                Err(err) => {
+                    return (
+                        false,
+                        "fail",
+                        format!("failed to inspect unix socket `{sock_path_str}`: {err}"),
+                    );
+                }
+            };
+            if meta.file_type().is_symlink() {
+                return (
+                    false,
+                    "fail",
+                    "unix peer socket must not be a symlink (FED-020)".to_owned(),
+                );
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::FileTypeExt;
+                if !meta.file_type().is_socket() {
+                    return (
+                        false,
+                        "fail",
+                        "unix peer path is not a Unix domain socket (FED-020)".to_owned(),
+                    );
+                }
+                return match std::os::unix::net::UnixStream::connect(sock_path) {
+                    Ok(_) => (
+                        true,
+                        "ok",
+                        format!("listening Unix socket verified: {sock_path_str}"),
+                    ),
+                    Err(err) => (
+                        true,
+                        "warn",
+                        format!("socket file exists at `{sock_path_str}` but is not accepting connections yet ({err})"),
+                    ),
+                };
+            }
+            #[cfg(not(unix))]
+            {
+                (
+                    true,
+                    "warn",
+                    format!("unix socket inspection skipped on non-Unix host: {sock_path_str}"),
+                )
+            }
+        }
+        "stdio" => {
+            let parsed = match EndpointUri::parse(&peer.endpoint) {
+                Ok(uri)
+                    if matches!(uri.scheme(), EndpointScheme::Stdio | EndpointScheme::Exec)
+                        && uri.host().is_none() =>
+                {
+                    uri
+                }
+                _ => {
+                    return (
+                        false,
+                        "fail",
+                        "stdio peer endpoint must use stdio:///abs/path or exec:///abs/path (FED-021)".to_owned(),
+                    );
+                }
+            };
+            let Some(bin_str) = parsed.path().filter(|p| p.starts_with('/')) else {
+                return (
+                    false,
+                    "fail",
+                    "stdio peer endpoint requires an absolute executable path (FED-021)".to_owned(),
+                );
+            };
+            let Some(expected_sha) = peer.sha256.as_deref() else {
+                return (
+                    false,
+                    "fail",
+                    "stdio peer missing pinned 64-hex `sha256` (SEC-062)".to_owned(),
+                );
+            };
+            let bin_path = std::path::Path::new(bin_str);
+            let mut allowlist = ExecAllowList::new();
+            match allowlist
+                .register(bin_path, Some(expected_sha))
+                .and_then(|_| allowlist.verify_before_launch(bin_path))
+            {
+                Ok(verified) => {
+                    let prefix = &verified.sha256_hex[..12.min(verified.sha256_hex.len())];
+                    (
+                        true,
+                        "ok",
+                        format!(
+                            "verified `{}` sha256={prefix}...",
+                            verified.canonical_path.display()
+                        ),
+                    )
+                }
+                Err(err) => (
+                    false,
+                    "fail",
+                    format!("allow-list verification failed for `{bin_str}`: {err}"),
+                ),
+            }
+        }
+        "ssh" => {
+            for (label, maybe_path) in [
+                ("ssh_identity_file", peer.ssh_identity_file.as_deref()),
+                ("ssh_known_hosts_file", peer.ssh_known_hosts_file.as_deref()),
+            ] {
+                if let Some(p_str) = maybe_path {
+                    let p = std::path::Path::new(p_str);
+                    match std::fs::symlink_metadata(p) {
+                        Ok(meta) if meta.file_type().is_symlink() => {
+                            return (
+                                false,
+                                "fail",
+                                format!("{label} `{p_str}` must not be a symlink (FED-022)"),
+                            );
+                        }
+                        Ok(meta) if !meta.file_type().is_file() => {
+                            return (
+                                false,
+                                "fail",
+                                format!("{label} `{p_str}` is not a regular file (FED-022)"),
+                            );
+                        }
+                        Err(err) => {
+                            return (
+                                false,
+                                "fail",
+                                format!("{label} `{p_str}` is missing or unreadable: {err}"),
+                            );
+                        }
+                        Ok(_) => {}
+                    }
+                }
+            }
+            (
+                true,
+                "ok",
+                format!("ssh peer config validated (fixed argv, FED-022): {}", peer.endpoint),
+            )
+        }
+        _ => (
+            true,
+            "ok",
+            format!("{} peer config validated: {}", peer.transport, peer.endpoint),
+        ),
+    }
+}
 
 fn simd_tier_str(tier: SimdTier) -> &'static str {
     match tier {
@@ -856,6 +1262,7 @@ pub struct OmniGapEngine {
     cua_config: CuaRuntimeConfig,
     cua_kill_switch: AtomicBool,
     sas_nonces: std::sync::Mutex<BTreeMap<String, [u8; 32]>>,
+    local_peers: Vec<LocalPeerRuntimeState>,
 }
 
 impl OmniGapEngine {
@@ -1046,7 +1453,7 @@ mask_sensitive_fields = {mask}
         let key_hash = hex_encode(&blake3_hash(bearer_token.as_bytes()));
         let sqlite_path = state_dir.join("gap_state.sqlite");
         let escaped_sqlite = sqlite_path.display().to_string().replace('\\', "\\\\");
-        let toml = format!(
+        let base_toml_header = format!(
             r#"
 profile = "dev"
 
@@ -1118,8 +1525,54 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             eng_max_bloom_bytes = adaptive_engine.max_bloom_bytes,
         );
 
-        let gap_cfg =
-            GapConfig::from_toml_str(&toml).map_err(|e| format!("GapConfig error: {e}"))?;
+        // Validate base config before layering optional declarative local peers.
+        GapConfig::from_toml_str(&base_toml_header)
+            .map_err(|e| format!("GapConfig error: {e}"))?;
+
+        let parsed_local_peers = parse_local_peers_config(&cfg_val);
+        let mut local_peers: Vec<LocalPeerRuntimeState> = Vec::with_capacity(parsed_local_peers.len());
+        let mut seen_peer_ids: BTreeSet<String> = BTreeSet::new();
+        let mut valid_peer_indices: Vec<(usize, String)> = Vec::new();
+        for peer in parsed_local_peers {
+            let idx = local_peers.len();
+            if !peer.enabled {
+                local_peers.push(LocalPeerRuntimeState {
+                    config: peer,
+                    status: "disabled".to_owned(),
+                    mounted: false,
+                    error: None,
+                });
+                continue;
+            }
+            if !peer.id.is_empty() && !seen_peer_ids.insert(peer.id.clone()) {
+                local_peers.push(LocalPeerRuntimeState {
+                    config: peer.clone(),
+                    status: "invalid".to_owned(),
+                    mounted: false,
+                    error: Some(format!("duplicate local peer id `{}`", peer.id)),
+                });
+                continue;
+            }
+            match validate_local_peer_via_gap_config(&base_toml_header, &peer) {
+                Ok(branch_toml) => {
+                    valid_peer_indices.push((idx, branch_toml));
+                    local_peers.push(LocalPeerRuntimeState {
+                        config: peer,
+                        status: "pending".to_owned(),
+                        mounted: false,
+                        error: None,
+                    });
+                }
+                Err(err) => {
+                    local_peers.push(LocalPeerRuntimeState {
+                        config: peer,
+                        status: "invalid".to_owned(),
+                        mounted: false,
+                        error: Some(err),
+                    });
+                }
+            }
+        }
 
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -1127,22 +1580,91 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             .build()
             .map_err(|e| format!("failed to initialize Tokio runtime: {e}"))?;
 
-        let dispatcher = Arc::new(HostDispatcher::new(emitter));
-        let connector = OmniBrowserConnector::new(Arc::clone(&dispatcher));
+        let try_build_gateway = |extra_peers_toml: &str| -> Result<(EmbeddedGateway, Arc<HostDispatcher>), String> {
+            let full_toml = if extra_peers_toml.is_empty() {
+                base_toml_header.clone()
+            } else {
+                format!("{base_toml_header}\n{extra_peers_toml}")
+            };
+            let gap_cfg =
+                GapConfig::from_toml_str(&full_toml).map_err(|e| format!("GapConfig error: {e}"))?;
+            let dispatcher = Arc::new(HostDispatcher::new(emitter.clone()));
+            let connector = OmniBrowserConnector::new(Arc::clone(&dispatcher));
+            let gateway = rt.block_on(async {
+                EmbeddedGatewayBuilder::from_config(gap_cfg)
+                    .with_base_dir(&state_dir)
+                    .with_sqlite_path(&sqlite_path)
+                    .with_branch("browser", TrustTier::T0, connector)
+                    .map_err(|e| format!("branch setup error: {e}"))?
+                    .with_decision_service(Arc::new(LocalDecisionService))
+                    .with_cedar_policy_with_schema(&transport_origin_cedar_schema(), default_cedar_policy())
+                    .map_err(|e| format!("Cedar policy setup error: {e}"))?
+                    .build()
+                    .await
+                    .map_err(|e| format!("EmbeddedGateway build error: {e}"))
+            })?;
+            Ok((gateway, dispatcher))
+        };
 
-        let gateway = rt.block_on(async {
-            EmbeddedGatewayBuilder::from_config(gap_cfg)
-                .with_base_dir(&state_dir)
-                .with_sqlite_path(&sqlite_path)
-                .with_branch("browser", TrustTier::T0, connector)
-                .map_err(|e| format!("branch setup error: {e}"))?
-                .with_decision_service(Arc::new(LocalDecisionService))
-                .with_cedar_policy_with_schema(&transport_origin_cedar_schema(), default_cedar_policy())
-                .map_err(|e| format!("Cedar policy setup error: {e}"))?
-                .build()
-                .await
-                .map_err(|e| format!("EmbeddedGateway build error: {e}"))
-        })?;
+        let (gateway, dispatcher) = if valid_peer_indices.is_empty() {
+            try_build_gateway("")?
+        } else {
+            let all_peers_toml: String = valid_peer_indices
+                .iter()
+                .map(|(_, t)| t.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            match try_build_gateway(&all_peers_toml) {
+                Ok(built) => {
+                    for (idx, _) in &valid_peer_indices {
+                        local_peers[*idx].mounted = true;
+                        local_peers[*idx].status = "mounted".to_owned();
+                    }
+                    built
+                }
+                Err(_batch_err) => {
+                    let mut reachable_toml = String::new();
+                    let mut reachable_indices: Vec<usize> = Vec::new();
+                    for (idx, branch_toml) in &valid_peer_indices {
+                        match try_build_gateway(branch_toml) {
+                            Ok((probe_gw, _)) => {
+                                rt.block_on(probe_gw.transport_controller().shutdown());
+                                drop(probe_gw);
+                                reachable_toml.push_str(branch_toml);
+                                reachable_toml.push('\n');
+                                reachable_indices.push(*idx);
+                            }
+                            Err(err) => {
+                                local_peers[*idx].mounted = false;
+                                local_peers[*idx].status = "offline".to_owned();
+                                local_peers[*idx].error = Some(err);
+                            }
+                        }
+                    }
+                    if reachable_indices.is_empty() {
+                        try_build_gateway("")?
+                    } else {
+                        match try_build_gateway(&reachable_toml) {
+                            Ok(built) => {
+                                for idx in reachable_indices {
+                                    local_peers[idx].mounted = true;
+                                    local_peers[idx].status = "mounted".to_owned();
+                                }
+                                built
+                            }
+                            Err(err) => {
+                                for idx in reachable_indices {
+                                    local_peers[idx].mounted = false;
+                                    local_peers[idx].status = "offline".to_owned();
+                                    local_peers[idx].error = Some(err.clone());
+                                }
+                                try_build_gateway("")?
+                            }
+                        }
+                    }
+                }
+            }
+        };
 
         Ok(Self {
             rt,
@@ -1155,6 +1677,7 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             cua_config,
             cua_kill_switch: AtomicBool::new(false),
             sas_nonces: std::sync::Mutex::new(BTreeMap::new()),
+            local_peers,
         })
     }
 
@@ -1427,6 +1950,10 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             "milestone": "M20",
             "revision": "M20-r7..r12",
             "version": GAP_RUNTIME_VERSION,
+            "graphProtocolRev": GAP_PROTOCOL_REV,
+            "fips204Patched": true,
+            "declarativeLocalPeers": true,
+            "declarativePeerTransports": DECLARATIVE_PEER_TRANSPORTS,
             "zeroUnsafeProduction": true,
             "approvalProofDomain": "gap-approval-v2",
             "permissionsPolicyWebMcp": true,
@@ -1438,6 +1965,14 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             "submitTaskBounded": true,
             "facadeLimitsPropagated": true,
             "foreachPersistedLimits": true,
+        });
+
+        let local_peers_json = json!({
+            "supportedTransports": DECLARATIVE_PEER_TRANSPORTS,
+            "defaultTrustTier": "T2",
+            "configuredCount": self.local_peers.len(),
+            "mountedCount": self.local_peers.iter().filter(|p| p.mounted).count(),
+            "peers": self.local_peers.iter().map(local_peer_state_json).collect::<Vec<_>>(),
         });
 
         let cua_caps = json!({
@@ -1630,6 +2165,7 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             },
             "hardwareProfile": hardware_profile_json(&self.hardware_profile),
             "adaptiveEngine": adaptive_engine_json(&assembled.config.engine),
+            "localPeers": local_peers_json,
             "cuaCapabilities": cua_caps,
             "securityHardening": security_hardening,
         })
@@ -1659,6 +2195,82 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             .to_ascii_lowercase();
 
         match action.as_str() {
+            "local_peers_doctor" => {
+                let peers_to_check: Vec<LocalPeerConfig> = if req.get("localPeers").is_some()
+                    || req.get("local_peers").is_some()
+                {
+                    parse_local_peers_config(&req)
+                } else {
+                    self.local_peers.iter().map(|p| p.config.clone()).collect()
+                };
+                let base_toml = minimal_peer_validation_toml();
+                let mut checks: Vec<Value> = Vec::new();
+                let mut all_ok = true;
+                let mut seen_ids: BTreeSet<String> = BTreeSet::new();
+                if peers_to_check.is_empty() {
+                    checks.push(json!({
+                        "id": "peers.declarative_local",
+                        "ok": true,
+                        "status": "ok",
+                        "message": "No declarative local/IPC/SSH peers configured (transports ready: unix, stdio, ssh, grpc, http; default T2)"
+                    }));
+                } else {
+                    for (idx, peer) in peers_to_check.iter().enumerate() {
+                        let check_id = if peer.id.is_empty() {
+                            format!("peer.{idx}")
+                        } else {
+                            format!("peer.{}", peer.id)
+                        };
+                        if !peer.enabled {
+                            checks.push(json!({
+                                "id": check_id,
+                                "ok": true,
+                                "status": "ok",
+                                "message": format!("peer `{}` ({}) is disabled", peer.id, peer.transport)
+                            }));
+                            continue;
+                        }
+                        if !peer.id.is_empty() && !seen_ids.insert(peer.id.clone()) {
+                            all_ok = false;
+                            checks.push(json!({
+                                "id": check_id,
+                                "ok": false,
+                                "status": "fail",
+                                "message": format!("duplicate local peer id `{}`", peer.id)
+                            }));
+                            continue;
+                        }
+                        if let Err(err) = validate_local_peer_via_gap_config(&base_toml, peer) {
+                            all_ok = false;
+                            checks.push(json!({
+                                "id": check_id,
+                                "ok": false,
+                                "status": "fail",
+                                "message": err
+                            }));
+                            continue;
+                        }
+                        let (ok, status, msg) = check_local_peer_os_health(peer);
+                        if !ok {
+                            all_ok = false;
+                        }
+                        checks.push(json!({
+                            "id": check_id,
+                            "ok": ok,
+                            "status": status,
+                            "message": msg
+                        }));
+                    }
+                }
+                return json!({
+                    "ok": true,
+                    "healthy": all_ok,
+                    "gapVersion": GAP_RUNTIME_VERSION,
+                    "graphProtocolRev": GAP_PROTOCOL_REV,
+                    "specVersion": "FED-020..FED-022,SEC-062,TM-08",
+                    "checks": checks
+                });
+            }
             "adaptive_doctor" => {
                 let (eff_cfg, parse_err) = if find_adaptive_engine_section(&req).is_some() {
                     match parse_adaptive_engine_config_strict(&req) {
@@ -1923,6 +2535,16 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             all_ok = false;
         }
         checks.push(adaptive_check);
+
+        let mounted_peers = self.local_peers.iter().filter(|p| p.mounted).count();
+        checks.push(json!({
+            "id": "peers.declarative_local",
+            "ok": true,
+            "message": format!(
+                "{mounted_peers}/{} declarative local peer(s) mounted (transports: unix, stdio, ssh, grpc, http; default T2)",
+                self.local_peers.len()
+            )
+        }));
 
         json!({
             "ok": true,

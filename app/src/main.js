@@ -2545,6 +2545,7 @@ const DEFAULT_STATE = {
       bloomFpr: 0.01,
       maxBloomBytes: 262144,
     },
+    localPeers: [],
     cua: {
       browser: {
         enabled: true,
@@ -13355,6 +13356,9 @@ async function buildGapStatePayload() {
   if (!gapCfg.adaptiveEngine) {
     gapCfg.adaptiveEngine = JSON.parse(JSON.stringify(DEFAULT_STATE.gap.adaptiveEngine));
   }
+  if (!Array.isArray(gapCfg.localPeers)) {
+    gapCfg.localPeers = [];
+  }
   const discoveriesObj = {};
   for (const [k, v] of gapDiscoveriesByTab.entries()) {
     discoveriesObj[k] = v;
@@ -13392,6 +13396,19 @@ async function buildGapStatePayload() {
     },
     microBatch: gapCfg.microBatch,
     adaptiveEngine: gapClientModule.normalizeAdaptiveEngineConfig(gapCfg.adaptiveEngine),
+    localPeers: {
+      supportedTransports: Array.from(gapClientModule.LOCAL_PEER_TRANSPORTS),
+      defaultTrustTier: 'T2',
+      configuredCount: gapCfg.localPeers.length,
+      mountedCount: 0,
+      peers: gapClientModule.normalizeLocalPeersConfig(gapCfg.localPeers).map((p) => ({
+        ...p,
+        trustTier: 'T2',
+        status: p.enabled ? 'offline' : 'disabled',
+        mounted: false,
+        error: null,
+      })),
+    },
     hardwareProfile: jsStatus.hardwareProfile || {
       simdTier: 'scalar',
       logicalCores: Math.max(1, Number(require('os').cpus()?.length) || 1),
@@ -13405,6 +13422,10 @@ async function buildGapStatePayload() {
       milestone: 'M20',
       revision: 'M20-r7..r12',
       version: gapClientModule.GAP_PROTOCOL_VERSION,
+      graphProtocolRev: gapClientModule.GAP_PROTOCOL_REV,
+      fips204Patched: true,
+      declarativeLocalPeers: true,
+      declarativePeerTransports: Array.from(gapClientModule.LOCAL_PEER_TRANSPORTS),
       zeroUnsafeProduction: true,
       approvalProofDomain: 'gap-approval-v2',
       permissionsPolicyWebMcp: true,
@@ -13944,6 +13965,7 @@ function initGapSubsystem(userDataDir) {
         adaptiveEngine: gapClientModule.normalizeAdaptiveEngineConfig(
           gapCfg.adaptiveEngine || DEFAULT_STATE.gap.adaptiveEngine
         ),
+        localPeers: gapClientModule.normalizeLocalPeersConfig(gapCfg.localPeers || []),
         cua: gapCfg.cua || DEFAULT_STATE.gap.cua,
         hostHandler: (op, args) => gapBrowserServer.executeOperation(op, args),
       })
@@ -21096,6 +21118,9 @@ function registerIpcHandlers() {
           ...partial.adaptiveEngine,
         });
       }
+      if (Array.isArray(partial.localPeers)) {
+        nextGap.localPeers = gapClientModule.normalizeLocalPeersConfig(partial.localPeers);
+      }
       if (partial.cua && typeof partial.cua === 'object') {
         const prevCua = prevGap.cua || DEFAULT_STATE.gap.cua;
         nextGap.cua = gapClientModule.normalizeCuaConfig({
@@ -21151,6 +21176,7 @@ function registerIpcHandlers() {
       partial?.fastPath ||
       partial?.microBatch ||
       partial?.adaptiveEngine ||
+      partial?.localPeers ||
       partial?.cua
     );
     if (gapSidecarBridge.isRunning() && needSidecarReinit) {
@@ -21169,6 +21195,9 @@ function registerIpcHandlers() {
           microBatch: persistedState.gap.microBatch || DEFAULT_STATE.gap.microBatch,
           adaptiveEngine: gapClientModule.normalizeAdaptiveEngineConfig(
             persistedState.gap.adaptiveEngine || DEFAULT_STATE.gap.adaptiveEngine
+          ),
+          localPeers: gapClientModule.normalizeLocalPeersConfig(
+            persistedState.gap.localPeers || []
           ),
           cua: persistedState.gap.cua || DEFAULT_STATE.gap.cua,
           hostHandler: (op, args) => gapBrowserServer.executeOperation(op, args),
@@ -21790,6 +21819,11 @@ function registerIpcHandlers() {
     assertTrustedShellSender(event);
     if (gapSidecarBridge.isRunning()) {
       return gapSidecarBridge.cuaDoctor(opts);
+    }
+    if (opts?.action === 'local_peers_doctor') {
+      return gapClientModule.validateLocalPeersConfig(
+        opts?.localPeers || opts?.local_peers || persistedState?.gap?.localPeers || []
+      );
     }
     if (opts?.action === 'adaptive_doctor') {
       return gapClientModule.validateAdaptiveEngineConfig(

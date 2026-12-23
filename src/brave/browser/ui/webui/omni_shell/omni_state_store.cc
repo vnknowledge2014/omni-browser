@@ -538,6 +538,7 @@ base::DictValue OmniStateStore::BuildDefaultGapConfig() {
   adaptive_engine.Set("bloomFpr", 0.01);
   adaptive_engine.Set("maxBloomBytes", 262144);
   gap.Set("adaptiveEngine", std::move(adaptive_engine));
+  gap.Set("localPeers", base::ListValue());
 
   base::DictValue cua;
   base::DictValue cua_browser;
@@ -665,6 +666,9 @@ base::DictValue OmniStateStore::RedactGapConfigForRenderer(
   merge_flat_section("fastPath");
   merge_flat_section("microBatch");
   merge_flat_section("adaptiveEngine");
+  if (const base::ListValue* peers = gap.FindList("localPeers")) {
+    merged.Set("localPeers", peers->Clone());
+  }
   if (const base::DictValue* cua = gap.FindDict("cua")) {
     base::DictValue* dst_cua = merged.FindDict("cua");
     if (dst_cua) {
@@ -2836,6 +2840,9 @@ void OmniStateStore::SaveGapConfigAsync(
             merge_patch_dict("fastPath");
             merge_patch_dict("microBatch");
             merge_patch_dict("adaptiveEngine");
+            if (const base::ListValue* peers_patch = patch.FindList("localPeers")) {
+              merged.Set("localPeers", peers_patch->Clone());
+            }
             if (const base::DictValue* cua_patch = patch.FindDict("cua")) {
               base::DictValue* dst_cua = merged.FindDict("cua");
               if (!dst_cua) {

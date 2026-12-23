@@ -74,6 +74,7 @@ bool HasRuntimeTuningPatch(const base::DictValue& partial) {
          partial.contains("fastPath") ||
          partial.contains("microBatch") ||
          partial.contains("adaptiveEngine") ||
+         partial.contains("localPeers") ||
          partial.contains("cua");
 }
 
@@ -93,6 +94,9 @@ base::DictValue BuildRuntimeExtraConfig(const base::DictValue* gap) {
   }
   if (const base::DictValue* eng = gap->FindDict("adaptiveEngine")) {
     extra.Set("adaptiveEngine", eng->Clone());
+  }
+  if (const base::ListValue* peers = gap->FindList("localPeers")) {
+    extra.Set("localPeers", peers->Clone());
   }
   if (const base::DictValue* cua = gap->FindDict("cua")) {
     extra.Set("cua", cua->Clone());

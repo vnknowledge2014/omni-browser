@@ -4309,6 +4309,62 @@
                   <div class="settings-row-desc">No offline LAN peers paired yet.</div>
                 </div>
               </div>
+
+              <div class="gap-local-peers-panel">
+                <div class="settings-card-header">
+                  <span>Declarative Local / IPC / SSH Peer Subgraphs (FED-020..022)</span>
+                  <span id="gap-local-peers-badge" class="status-chip">0 Mounted · T2</span>
+                </div>
+                <div class="settings-row-desc">Mount local Unix (<code>unix://</code>), SHA-256-pinned stdio (<code>stdio://</code>), or fixed-argv SSH (<code>ssh://</code>) subgraphs directly into Omni's GAP Supergraph with T2 read-only default and <code>&lt;gap:untrusted&gt;</code> spotlighting.</div>
+                <div id="settings-gap-local-peers-list" class="gap-gateways-list">
+                  <div class="settings-row-desc">No declarative local/IPC/SSH peers configured.</div>
+                </div>
+                <div class="settings-form-grid">
+                  <label class="settings-field" for="settings-gap-peer-id">
+                    <span>Peer ID</span>
+                    <input id="settings-gap-peer-id" class="code-field" type="text" placeholder="e.g. local_app" spellcheck="false" autocomplete="off">
+                  </label>
+                  <label class="settings-field" for="settings-gap-peer-transport">
+                    <span>Transport</span>
+                    <select id="settings-gap-peer-transport" class="settings-select" aria-label="Local Peer Transport">
+                      <option value="unix">Unix Socket (unix://)</option>
+                      <option value="stdio">Sandboxed Stdio (stdio://)</option>
+                      <option value="ssh">Fixed-Argv SSH (ssh://)</option>
+                    </select>
+                  </label>
+                  <label class="settings-field span-2" for="settings-gap-peer-endpoint">
+                    <span>Endpoint URI</span>
+                    <input id="settings-gap-peer-endpoint" class="code-field" type="text" placeholder="unix:///tmp/app.sock" spellcheck="false" autocomplete="off">
+                  </label>
+                  <label class="settings-field" for="settings-gap-peer-args">
+                    <span>Args (Optional, comma-separated)</span>
+                    <input id="settings-gap-peer-args" class="code-field" type="text" placeholder="e.g. --stdio" spellcheck="false" autocomplete="off">
+                  </label>
+                  <label class="settings-field" for="settings-gap-peer-sha256">
+                    <span>SHA-256 Pin (64 hex, required for stdio)</span>
+                    <input id="settings-gap-peer-sha256" class="code-field" type="text" placeholder="Required 64-hex SHA-256 for stdio" spellcheck="false" autocomplete="off">
+                  </label>
+                  <label class="settings-field" for="settings-gap-peer-idle-ttl">
+                    <span>Idle TTL (ms, stdio/ssh)</span>
+                    <input id="settings-gap-peer-idle-ttl" class="code-field" type="number" min="1000" max="86400000" placeholder="60000 (stdio/ssh)">
+                  </label>
+                  <label class="settings-field" for="settings-gap-peer-ssh-id">
+                    <span>SSH Identity File (Optional)</span>
+                    <input id="settings-gap-peer-ssh-id" class="code-field" type="text" placeholder="Optional /abs/path/id_ed25519 (ssh)" spellcheck="false" autocomplete="off">
+                  </label>
+                  <label class="settings-field span-2" for="settings-gap-peer-ssh-kh">
+                    <span>SSH Known Hosts File (Optional)</span>
+                    <input id="settings-gap-peer-ssh-kh" class="code-field" type="text" placeholder="Optional /abs/path/known_hosts (ssh)" spellcheck="false" autocomplete="off">
+                  </label>
+                </div>
+                <div class="gap-form-actions">
+                  <div class="settings-inline-btns">
+                    <button id="btn-settings-gap-local-peer-add" class="arc-pill-action" type="button">Add Local Peer</button>
+                    <button id="btn-settings-gap-local-peer-doctor" class="popover-action-btn" type="button">Run Peer Doctor (FED-020 / SEC-062)</button>
+                  </div>
+                  <div id="settings-gap-local-peers-doctor-result" class="gap-probe-result gap-mono-block" hidden aria-live="polite"></div>
+                </div>
+              </div>
             </div>
 
             <!-- Card 4: LMAX Fast-Path & Thread-per-Core Runtime (GAP v2.0.1) -->

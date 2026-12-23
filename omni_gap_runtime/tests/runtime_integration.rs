@@ -766,3 +766,284 @@ fn describe_metadata_and_cedar_inv05_peer_filtering() {
         DecisionKind::Allow
     );
 }
+
+#[test]
+fn declarative_local_unix_peer_mounts_enforces_t2_and_spotlights_output() {
+    use futures_util::stream;
+    use gap_ngc_sdk::core::{ServerConfig, ServerCore};
+    use gap_ngc_sdk::error::json_map_to_prost_struct;
+    use gap_ngc_sdk::mock::MockConnector;
+    use gap_ngc_sdk::uds::{
+        CancellationToken, UdsServeOptions, bind_secure_uds, serve_uds_with_listener,
+        socket_owner_uid,
+    };
+    use gap_proto::NGC_WIRE_VERSION;
+    use gap_proto::ngc::v1::{
+        Capabilities as ProtoCapabilities, Complete, ConnectorDescription, DescribeResponse,
+        Limits, MutateResponse, MutationOutcome, OpKind, OperationDescriptor,
+        Protocol as ProtoProtocol, QueryResponse, RowSetChunk, SideEffectHint, query_response,
+    };
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    // Short /tmp dir so macOS Unix socket path stays comfortably under 104-byte SUN_LEN.
+    let sock_dir_path = std::path::PathBuf::from(format!("/tmp/omgap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&sock_dir_path);
+    std::fs::create_dir_all(&sock_dir_path).unwrap();
+    std::fs::set_permissions(&sock_dir_path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let sock_path = sock_dir_path.join("app.sock");
+
+    let state_dir = TempDir::new().unwrap();
+    let mutate_called = Arc::new(AtomicBool::new(false));
+    let mutate_flag = Arc::clone(&mutate_called);
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let shutdown = CancellationToken::new();
+    let uds_task = rt.block_on(async {
+        let sdl = r#"
+            type PingResult { message: String! }
+            type WriteResult { status: String! }
+            type Query {
+                ping: [PingResult!]! @cost(weight: 1)
+            }
+            type Mutation {
+                write_item(value: String!): WriteResult! @cost(weight: 1)
+            }
+        "#;
+        let desc = ConnectorDescription {
+            connector_id: "local_app".to_owned(),
+            connector_version: "1.0.0".to_owned(),
+            ngc_version: NGC_WIRE_VERSION.to_owned(),
+            protocol: ProtoProtocol::Custom as i32,
+            spec_hash: "31".repeat(32),
+            capabilities: Some(ProtoCapabilities {
+                foreach_batch: false,
+                idempotency: true,
+                dry_run: false,
+                explain: false,
+                ..ProtoCapabilities::default()
+            }),
+            limits: Some(Limits {
+                max_batch_size: 16,
+                max_in_flight: 16,
+                max_page_size: 100,
+                default_timeout_ms: 10_000,
+                max_response_bytes: 1_048_576,
+            }),
+            schema_sdl: sdl.to_owned(),
+            operations: vec![
+                OperationDescriptor {
+                    name: "ping".to_owned(),
+                    kind: OpKind::Query as i32,
+                    description: "Ping local UDS subgraph".to_owned(),
+                    side_effect_hint: SideEffectHint::SeNone as i32,
+                    idempotent_hint: true,
+                    cost_weight: 1,
+                    ..OperationDescriptor::default()
+                },
+                OperationDescriptor {
+                    name: "write_item".to_owned(),
+                    kind: OpKind::Mutation as i32,
+                    description: "Mutate local UDS subgraph".to_owned(),
+                    side_effect_hint: SideEffectHint::SeReversible as i32,
+                    idempotent_hint: true,
+                    cost_weight: 1,
+                    ..OperationDescriptor::default()
+                },
+            ],
+            meta: None,
+            auth: None,
+        };
+        let connector = MockConnector::new()
+            .on_describe(move |_req, _scope| {
+                Ok(DescribeResponse {
+                    description: Some(desc.clone()),
+                    ..DescribeResponse::default()
+                })
+            })
+            .on_query(move |_req, _scope| {
+                let row = json!({ "message": "pong-from-uds" })
+                    .as_object()
+                    .unwrap()
+                    .clone();
+                Ok(Box::pin(stream::iter(vec![
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Rows(RowSetChunk {
+                            foreach_index: 0,
+                            rows: vec![json_map_to_prost_struct(&row)],
+                            last_for_index: true,
+                            error: None,
+                        })),
+                    }),
+                    Ok(QueryResponse {
+                        chunk: Some(query_response::Chunk::Complete(Complete {
+                            upstream_calls: 1,
+                            ..Complete::default()
+                        })),
+                    }),
+                ])))
+            })
+            .on_mutate(move |_req, _scope| {
+                mutate_flag.store(true, Ordering::Release);
+                let out = json!({ "status": "unexpected-write" })
+                    .as_object()
+                    .unwrap()
+                    .clone();
+                Ok(MutateResponse {
+                    outcome: MutationOutcome::OutcomeApplied as i32,
+                    result: Some(json_map_to_prost_struct(&out)),
+                    ..MutateResponse::default()
+                })
+            });
+        let core = Arc::new(ServerCore::new(connector, ServerConfig::default()));
+        let listener = bind_secure_uds(&sock_path).unwrap();
+        let owner_uid = socket_owner_uid(&sock_path).unwrap();
+        let stop = shutdown.clone();
+        tokio::spawn(async move {
+            let _ = serve_uds_with_listener(
+                listener,
+                owner_uid,
+                core,
+                UdsServeOptions::default(),
+                stop,
+            )
+            .await;
+        })
+    });
+
+    let cfg = json!({
+        "stateDir": state_dir.path().to_str().unwrap(),
+        "localPeers": [{
+            "id": "local_app",
+            "transport": "unix",
+            "endpoint": format!("unix://{}", sock_path.display()),
+            "enabled": true,
+        }],
+    });
+    let engine = OmniGapEngine::new(&cfg.to_string(), None).unwrap();
+    let status = engine.get_status_json();
+    assert_eq!(status["securityHardening"]["graphProtocolRev"], "d39280af");
+    assert_eq!(status["securityHardening"]["fips204Patched"], true);
+    assert_eq!(status["securityHardening"]["declarativeLocalPeers"], true);
+    assert_eq!(status["localPeers"]["mountedCount"], 1, "{status}");
+    assert_eq!(status["localPeers"]["peers"][0]["status"], "mounted", "{status}");
+    assert_eq!(status["localPeers"]["peers"][0]["trustTier"], "T2");
+
+    let q_res = engine.execute_json(&json!({ "query": "{ ping { message } }" }).to_string());
+    assert_eq!(q_res["ok"], Value::Bool(true), "{q_res}");
+    let msg = q_res["data"]["ping"][0]["message"].as_str().unwrap_or("");
+    assert!(msg.contains("pong-from-uds"), "expected UDS payload: {q_res}");
+    assert!(
+        msg.contains("<gap:untrusted"),
+        "expected T2 spotlight wrapper: {q_res}"
+    );
+
+    let m_res = engine.execute_json(
+        &json!({ "query": r#"mutation { write_item(value: "blocked") { status } }"# }).to_string(),
+    );
+    assert_eq!(m_res["ok"], Value::Bool(false), "T2 mutation must fail closed: {m_res}");
+    assert!(
+        !mutate_called.load(Ordering::Acquire),
+        "T2 mutation must never reach connector"
+    );
+
+    engine.shutdown();
+    shutdown.cancel();
+    let _ = rt.block_on(uds_task);
+    let _ = std::fs::remove_dir_all(&sock_dir_path);
+}
+
+#[test]
+fn local_peers_doctor_enforces_sec062_fed020_and_ssh_injection_guards() {
+    use gap_sec::authn::crypto::{hex_encode, sha256};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let state_dir = TempDir::new().unwrap();
+    let cfg = json!({ "stateDir": state_dir.path().to_str().unwrap() });
+    let engine = OmniGapEngine::new(&cfg.to_string(), None).unwrap();
+
+    // Real executable with matching SHA-256 pin
+    let bin_path = state_dir.path().join("fake_subgraph.sh");
+    let script = b"#!/bin/sh\nexit 0\n";
+    std::fs::write(&bin_path, script).unwrap();
+    std::fs::set_permissions(&bin_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let good_sha = hex_encode(&sha256(script));
+
+    // Symlinked unix socket path (must fail FED-020)
+    let symlink_target = state_dir.path().join("target.sock");
+    std::fs::write(&symlink_target, b"").unwrap();
+    let symlink_sock = state_dir.path().join("sym.sock");
+    std::os::unix::fs::symlink(&symlink_target, &symlink_sock).unwrap();
+    let missing_sock = state_dir.path().join("offline.sock");
+
+    let doc_ok = engine.cua_doctor_json(
+        &json!({
+            "action": "local_peers_doctor",
+            "localPeers": [
+                {
+                    "id": "stdio_ok",
+                    "transport": "stdio",
+                    "endpoint": format!("stdio://{}", bin_path.display()),
+                    "sha256": good_sha,
+                    "idleTtlMs": 60000,
+                },
+                {
+                    "id": "unix_offline",
+                    "transport": "unix",
+                    "endpoint": format!("unix://{}", missing_sock.display()),
+                }
+            ]
+        })
+        .to_string(),
+    );
+    assert_eq!(doc_ok["healthy"], Value::Bool(true), "{doc_ok}");
+    assert_eq!(doc_ok["graphProtocolRev"], "d39280af");
+    assert_eq!(doc_ok["checks"][0]["status"], "ok", "{doc_ok}");
+    assert_eq!(doc_ok["checks"][1]["status"], "warn", "{doc_ok}");
+
+    let doc_bad = engine.cua_doctor_json(
+        &json!({
+            "action": "local_peers_doctor",
+            "localPeers": [
+                {
+                    "id": "stdio_no_sha",
+                    "transport": "stdio",
+                    "endpoint": format!("stdio://{}", bin_path.display()),
+                },
+                {
+                    "id": "stdio_wrong_sha",
+                    "transport": "stdio",
+                    "endpoint": format!("stdio://{}", bin_path.display()),
+                    "sha256": "f".repeat(64),
+                },
+                {
+                    "id": "unix_symlink",
+                    "transport": "unix",
+                    "endpoint": format!("unix://{}", symlink_sock.display()),
+                },
+                {
+                    "id": "ssh_inject",
+                    "transport": "ssh",
+                    "endpoint": "ssh://ops@lab.local:22/usr/local/bin/gap",
+                    "args": [";rm -rf /"],
+                }
+            ]
+        })
+        .to_string(),
+    );
+    assert_eq!(doc_bad["healthy"], Value::Bool(false), "{doc_bad}");
+    for idx in 0..4 {
+        assert_eq!(
+            doc_bad["checks"][idx]["ok"],
+            Value::Bool(false),
+            "expected check {idx} to fail: {doc_bad}"
+        );
+    }
+
+    engine.shutdown();
+}

@@ -12061,9 +12061,11 @@
     const engineBadge = document.getElementById('gap-runtime-engine-badge');
     if (engineBadge) {
       const ver = rt?.gapVersion || gapState.gapVersion || '2.0.1';
+      const rev = rt?.securityHardening?.graphProtocolRev || '';
       const isRust = rt?.runtimeEngine === 'rust-embedded-v2.0' || rt?.runtimeEngine === 'rust-embedded-v1.5' || rt?.runtimeEngine === 'rust-embedded-v1.4' || rt?.runtimeEngine === 'rust-embedded-v1.3';
       const engLabel = isRust ? 'Rust Native' : (rt?.runtimeEngine || 'JS Fallback');
       engineBadge.textContent = `GAP ${ver} · ${engLabel}`;
+      engineBadge.title = rev ? `GraphProtocol rev ${rev}` : '';
     }
     const opCacheBadge = document.getElementById('gap-opcache-badge');
     const fpRt = rt?.fastPath || cfg?.fastPath || {};
@@ -12194,6 +12196,100 @@
           pFrag.appendChild(item);
         });
         peersListEl.replaceChildren(pFrag);
+      }
+    }
+
+    const localPeersBadge = document.getElementById('gap-local-peers-badge');
+    const localPeersListEl = document.getElementById('settings-gap-local-peers-list');
+    const rtLocalPeers = rt?.localPeers || {};
+    const cfgLocalPeers = Array.isArray(cfg?.localPeers) ? cfg.localPeers : [];
+    const rtPeerMap = new Map(
+      (Array.isArray(rtLocalPeers.peers) ? rtLocalPeers.peers : []).map((p) => [p.id, p])
+    );
+    const localPeersToRender = cfgLocalPeers.length
+      ? cfgLocalPeers.map((cp) => {
+          const live = rtPeerMap.get(cp.id);
+          return live ? { ...cp, ...live } : { ...cp, status: cp.enabled === false ? 'disabled' : 'offline', mounted: false, error: null };
+        })
+      : (Array.isArray(rtLocalPeers.peers) ? rtLocalPeers.peers : []);
+    if (localPeersBadge) {
+      const mountedCount = Number(
+        rtLocalPeers.mountedCount ?? localPeersToRender.filter((p) => p.mounted).length
+      );
+      localPeersBadge.textContent = `${mountedCount} Mounted · T2`;
+    }
+    if (localPeersListEl) {
+      if (!localPeersToRender.length) {
+        const empty = document.createElement('div');
+        empty.className = 'settings-row-desc';
+        empty.textContent = 'No declarative local/IPC/SSH peers configured.';
+        localPeersListEl.replaceChildren(empty);
+      } else {
+        const lpFrag = document.createDocumentFragment();
+        localPeersToRender.forEach((peer) => {
+          const item = document.createElement('div');
+          item.className = 'gap-gateway-item';
+          const head = document.createElement('div');
+          head.className = 'gap-gateway-item-head';
+          const title = document.createElement('span');
+          title.className = 'gap-gateway-item-title';
+          title.textContent = peer.id || '(unnamed peer)';
+          const chips = document.createElement('div');
+          chips.className = 'gap-chip-row';
+          const trChip = document.createElement('span');
+          trChip.className = 'status-chip';
+          trChip.textContent = String(peer.transport || 'unix').toUpperCase();
+          const stChip = document.createElement('span');
+          stChip.className = 'status-chip';
+          stChip.textContent = peer.status || (peer.enabled === false ? 'disabled' : 'offline');
+          const tierChip = document.createElement('span');
+          tierChip.className = 'status-chip gap-tier-chip';
+          tierChip.dataset.tier = peer.trustTier || 'T2';
+          tierChip.textContent = peer.trustTier || 'T2';
+          chips.append(trChip, stChip, tierChip);
+          head.append(title, chips);
+
+          const epLine = document.createElement('div');
+          epLine.className = 'gap-gateway-item-url';
+          epLine.textContent = peer.endpoint || '';
+
+          const metaLine = document.createElement('div');
+          metaLine.className = 'gap-gateway-item-meta';
+          metaLine.textContent = [
+            Array.isArray(peer.args) && peer.args.length ? `args: ${peer.args.join(' ')}` : '',
+            peer.sha256 ? `sha256: ${String(peer.sha256).slice(0, 12)}…` : '',
+            peer.idleTtlMs ? `idle: ${peer.idleTtlMs}ms` : '',
+            peer.error ? `error: ${peer.error}` : '',
+          ].filter(Boolean).join(' · ') || 'Default T2 read-only · <gap:untrusted> spotlighting';
+
+          const actions = document.createElement('div');
+          actions.className = 'gap-gateway-item-actions';
+          const toggleBtn = document.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'popover-action-btn';
+          const isEnabled = peer.enabled !== false;
+          toggleBtn.textContent = isEnabled ? 'Disable' : 'Enable';
+          toggleBtn.onclick = async () => {
+            const cur = Array.isArray(gapState.config?.localPeers) ? gapState.config.localPeers : [];
+            const next = cur.map((p) => (p.id === peer.id ? { ...p, enabled: !isEnabled } : p));
+            await saveGapConfigPartial({ localPeers: next });
+            showToast(`${!isEnabled ? 'Enabled' : 'Disabled'} local peer ${peer.id}`);
+          };
+          const remBtn = document.createElement('button');
+          remBtn.type = 'button';
+          remBtn.className = 'popover-action-btn danger-text';
+          remBtn.textContent = 'Remove';
+          remBtn.onclick = async () => {
+            const cur = Array.isArray(gapState.config?.localPeers) ? gapState.config.localPeers : [];
+            const next = cur.filter((p) => p.id !== peer.id);
+            await saveGapConfigPartial({ localPeers: next });
+            showToast(`Removed local peer ${peer.id}`);
+          };
+          actions.append(toggleBtn, remBtn);
+          item.append(head, epLine, metaLine, actions);
+          lpFrag.appendChild(item);
+        });
+        localPeersListEl.replaceChildren(lpFrag);
       }
     }
   }
@@ -23271,6 +23367,92 @@
         uriEl?.setAttribute('aria-invalid', 'true');
         showToast(`Accept peer failed: ${res?.error || 'invalid pairing URI'}`);
       }
+    });
+
+    // Declarative Local / IPC / SSH Peer Subgraphs (FED-020..022, SEC-062, TM-08)
+    const peerTransportEl = document.getElementById('settings-gap-peer-transport');
+    const peerEndpointEl = document.getElementById('settings-gap-peer-endpoint');
+    peerTransportEl?.addEventListener('change', () => {
+      if (!peerEndpointEl) return;
+      const mode = peerTransportEl.value;
+      peerEndpointEl.placeholder =
+        mode === 'stdio'
+          ? 'stdio:///usr/local/bin/gap-subgraph'
+          : mode === 'ssh'
+            ? 'ssh://user@host:22/usr/local/bin/gap-subgraph'
+            : 'unix:///tmp/app.sock';
+    });
+    document.getElementById('btn-settings-gap-local-peer-add')?.addEventListener('click', async () => {
+      const idEl = document.getElementById('settings-gap-peer-id');
+      const trEl = document.getElementById('settings-gap-peer-transport');
+      const epEl = document.getElementById('settings-gap-peer-endpoint');
+      const argsEl = document.getElementById('settings-gap-peer-args');
+      const shaEl = document.getElementById('settings-gap-peer-sha256');
+      const ttlEl = document.getElementById('settings-gap-peer-idle-ttl');
+      const sshIdEl = document.getElementById('settings-gap-peer-ssh-id');
+      const sshKhEl = document.getElementById('settings-gap-peer-ssh-kh');
+      const id = String(idEl?.value || '').trim();
+      const transport = String(trEl?.value || 'unix').trim().toLowerCase();
+      const endpoint = String(epEl?.value || '').trim();
+      const sha256 = String(shaEl?.value || '').trim();
+      if (!id || !endpoint) {
+        showToast('Enter both Peer ID and Endpoint URI');
+        if (!id) idEl?.focus();
+        else epEl?.focus();
+        return;
+      }
+      if (transport === 'stdio' && !/^[0-9a-fA-F]{64}$/.test(sha256)) {
+        shaEl?.setAttribute('aria-invalid', 'true');
+        showToast('stdio transport requires a 64-hex SHA-256 executable pin (SEC-062)');
+        shaEl?.focus();
+        return;
+      }
+      shaEl?.removeAttribute('aria-invalid');
+      const args = String(argsEl?.value || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const ttlRaw = String(ttlEl?.value || '').trim();
+      const idleTtlMs = ttlRaw && Number.isFinite(Number(ttlRaw)) ? Math.round(Number(ttlRaw)) : null;
+      const entry = {
+        id,
+        transport,
+        endpoint,
+        enabled: true,
+        args,
+        sha256: sha256 || null,
+        idleTtlMs,
+        sshIdentityFile: String(sshIdEl?.value || '').trim() || null,
+        sshKnownHostsFile: String(sshKhEl?.value || '').trim() || null,
+      };
+      const cur = Array.isArray(gapState.config?.localPeers) ? gapState.config.localPeers.slice() : [];
+      const idx = cur.findIndex((p) => p.id === id);
+      if (idx >= 0) cur[idx] = entry;
+      else cur.push(entry);
+      await saveGapConfigPartial({ localPeers: cur });
+      if (idEl) idEl.value = '';
+      if (epEl) epEl.value = '';
+      if (argsEl) argsEl.value = '';
+      if (shaEl) shaEl.value = '';
+      if (ttlEl) ttlEl.value = '';
+      if (sshIdEl) sshIdEl.value = '';
+      if (sshKhEl) sshKhEl.value = '';
+      showToast(`Saved local peer ${id} (${transport} · default T2)`);
+    });
+    document.getElementById('btn-settings-gap-local-peer-doctor')?.addEventListener('click', async () => {
+      const outEl = document.getElementById('settings-gap-local-peers-doctor-result');
+      if (outEl) {
+        outEl.hidden = false;
+        outEl.textContent = 'Running Declarative Local Peer Doctor (FED-020..022, SEC-062, TM-08)…';
+      }
+      const res = await api?.gapCuaDoctor?.({
+        action: 'local_peers_doctor',
+        localPeers: Array.isArray(gapState.config?.localPeers) ? gapState.config.localPeers : [],
+      });
+      if (outEl) {
+        outEl.textContent = JSON.stringify(res || { ok: false, error: 'gapCuaDoctor unavailable' }, null, 2);
+      }
+      showToast(res?.healthy ? 'Local Peer Doctor: HEALTHY' : 'Local Peer Doctor found issues');
     });
 
     // Local Browser GAP Server Controls

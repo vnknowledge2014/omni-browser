@@ -16,6 +16,8 @@ const net = require('net');
  */
 
 const GAP_PROTOCOL_VERSION = '2.0.1';
+const GAP_PROTOCOL_REV = 'd39280af';
+const LOCAL_PEER_TRANSPORTS = Object.freeze(['unix', 'stdio', 'ssh', 'grpc', 'http']);
 const GAP_WIRE_VERSION = 'gap/0.1';
 const GAP_MCP_PROTOCOL_VERSION = '2026-07-28';
 const GAP_MCP_LEGACY_PROTOCOL_VERSION = '2025-11-25';
@@ -284,6 +286,123 @@ function validateCuaConfig(raw = {}, { profile = 'dev' } = {}) {
     specVersion: 'CUA-001..CUA-016',
     checks,
     config: cfg,
+  };
+}
+
+function normalizeLocalPeersConfig(raw = []) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = String(item.id || '').trim();
+    const transport = String(item.transport || 'unix').trim().toLowerCase();
+    const endpoint = String(item.endpoint || '').trim();
+    const enabled = item.enabled !== false;
+    let args = [];
+    if (Array.isArray(item.args)) {
+      args = item.args.map((a) => String(a || '')).filter(Boolean);
+    } else if (typeof item.args === 'string' && item.args.trim()) {
+      args = item.args.split(',').map((a) => a.trim()).filter(Boolean);
+    }
+    const sha256Raw = String(item.sha256 || '').trim();
+    const ttlRaw = item.idleTtlMs ?? item.idle_ttl_ms;
+    const idleTtlMs =
+      ttlRaw !== undefined && ttlRaw !== null && ttlRaw !== '' && Number.isFinite(Number(ttlRaw))
+        ? Math.round(Number(ttlRaw))
+        : null;
+    const sshIdentityFile = String(item.sshIdentityFile ?? item.ssh_identity_file ?? '').trim();
+    const sshKnownHostsFile = String(item.sshKnownHostsFile ?? item.ssh_known_hosts_file ?? '').trim();
+    out.push({
+      id,
+      transport,
+      endpoint,
+      enabled,
+      args,
+      sha256: sha256Raw || null,
+      idleTtlMs,
+      sshIdentityFile: sshIdentityFile || null,
+      sshKnownHostsFile: sshKnownHostsFile || null,
+    });
+  }
+  return out;
+}
+
+function validateLocalPeersConfig(raw = []) {
+  const peers = normalizeLocalPeersConfig(raw);
+  const checks = [];
+  const seen = new Set();
+  const reserved = new Set(['browser', 'browser_cua', 'computer_cua']);
+  let healthy = true;
+  if (peers.length === 0) {
+    checks.push({
+      id: 'peers.declarative_local',
+      ok: true,
+      status: 'ok',
+      message: 'No declarative local/IPC/SSH peers configured (transports ready: unix, stdio, ssh, grpc, http; default T2)',
+    });
+  } else {
+    peers.forEach((peer, idx) => {
+      const checkId = peer.id ? `peer.${peer.id}` : `peer.${idx}`;
+      if (!peer.enabled) {
+        checks.push({ id: checkId, ok: true, status: 'ok', message: `peer ${peer.id || idx} (${peer.transport}) is disabled` });
+        return;
+      }
+      if (!peer.id || reserved.has(peer.id) || seen.has(peer.id)) {
+        healthy = false;
+        checks.push({ id: checkId, ok: false, status: 'fail', message: `invalid or duplicate local peer id "${peer.id}"` });
+        return;
+      }
+      seen.add(peer.id);
+      if (!LOCAL_PEER_TRANSPORTS.includes(peer.transport)) {
+        healthy = false;
+        checks.push({ id: checkId, ok: false, status: 'fail', message: `unsupported transport "${peer.transport}"` });
+        return;
+      }
+      if (peer.transport === 'unix' && !peer.endpoint.startsWith('unix:///')) {
+        healthy = false;
+        checks.push({ id: checkId, ok: false, status: 'fail', message: 'transport = "unix" requires unix:///path/to.sock (FED-020)' });
+        return;
+      }
+      if (peer.transport === 'stdio') {
+        if (!/^(stdio|exec):\/\/\//.test(peer.endpoint)) {
+          healthy = false;
+          checks.push({ id: checkId, ok: false, status: 'fail', message: 'transport = "stdio" requires stdio:///abs/path or exec:///abs/path (FED-021)' });
+          return;
+        }
+        if (!peer.sha256 || !/^[0-9a-fA-F]{64}$/.test(peer.sha256)) {
+          healthy = false;
+          checks.push({ id: checkId, ok: false, status: 'fail', message: 'transport = "stdio" requires 64-hex sha256 pin (SEC-062)' });
+          return;
+        }
+      }
+      if (peer.transport === 'ssh') {
+        if (!peer.endpoint.startsWith('ssh://')) {
+          healthy = false;
+          checks.push({ id: checkId, ok: false, status: 'fail', message: 'transport = "ssh" requires ssh://[user@]host[:port][/path] (FED-022)' });
+          return;
+        }
+        const badArg = peer.args.find((a) => !a || a.includes('..') || /[\s\x00-\x1f;&|`$<>()\\'"*?\[\]{}!]/.test(a));
+        if (badArg !== undefined) {
+          healthy = false;
+          checks.push({ id: checkId, ok: false, status: 'fail', message: `unsafe ssh argument "${badArg}" (TM-08)` });
+          return;
+        }
+      }
+      if (peer.idleTtlMs !== null && (peer.idleTtlMs < 1000 || peer.idleTtlMs > 86400000)) {
+        healthy = false;
+        checks.push({ id: checkId, ok: false, status: 'fail', message: 'idleTtlMs must be within 1000..=86400000' });
+        return;
+      }
+      checks.push({ id: checkId, ok: true, status: 'ok', message: `${peer.transport} peer validated (JS fallback): ${peer.endpoint}` });
+    });
+  }
+  return {
+    ok: true,
+    healthy,
+    gapVersion: GAP_PROTOCOL_VERSION,
+    graphProtocolRev: GAP_PROTOCOL_REV,
+    specVersion: 'FED-020..FED-022,SEC-062,TM-08',
+    checks,
   };
 }
 
@@ -3682,4 +3801,8 @@ module.exports = {
   ADAPTIVE_ENGINE_DEFAULTS,
   normalizeAdaptiveEngineConfig,
   validateAdaptiveEngineConfig,
+  GAP_PROTOCOL_REV,
+  LOCAL_PEER_TRANSPORTS,
+  normalizeLocalPeersConfig,
+  validateLocalPeersConfig,
 };

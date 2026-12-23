@@ -4,7 +4,7 @@ version = "2.0.1"
 edition = "2024"
 rust-version = "1.98.1"
 license = "Apache-2.0"
-description = "Native GraphProtocol (GAP v2.0.1) embedded runtime (cdylib + sidecar) for Omni Browser"
+description = "Native GraphProtocol (GAP v2.0.1 rev d39280af) embedded runtime (cdylib + sidecar) with declarative local/IPC/SSH peer transports for Omni Browser"
 
 [lib]
 name = "omni_gap_runtime"
@@ -25,7 +25,7 @@ gap-proto = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev 
 gap-route = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
 gap-s1 = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
 gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
-gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce", default-features = false, features = ["embed-minimal", "embed-ipc", "http3", "s1", "adapter-browser", "adapter-computer"] }
+gap-server = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce", default-features = false, features = ["embed-minimal", "embed-ipc", "http3", "s1", "adapter-peer", "adapter-browser", "adapter-computer"] }
 gap-snapshot = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce" }
 gap-transport = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "d39280af1c25214b8ad8cedca972c4f069ffc8ce", default-features = false, features = ["embed-ipc", "http3"] }
 prost-types = "0.14.6"

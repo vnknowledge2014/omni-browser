@@ -929,6 +929,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "gap-ngc-peer"
+version = "2.0.1"
+source = "git+https://github.com/vnknowledge2014/GraphProtocol.git?rev=d39280af1c25214b8ad8cedca972c4f069ffc8ce#d39280af1c25214b8ad8cedca972c4f069ffc8ce"
+dependencies = [
+ "bytes",
+ "futures-util",
+ "gap-core",
+ "gap-net",
+ "gap-ngc-sdk",
+ "gap-proto",
+ "gap-sec",
+ "http",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "gap-ngc-sdk"
 version = "2.0.1"
 source = "git+https://github.com/vnknowledge2014/GraphProtocol.git?rev=d39280af1c25214b8ad8cedca972c4f069ffc8ce#d39280af1c25214b8ad8cedca972c4f069ffc8ce"
@@ -1057,6 +1077,7 @@ dependencies = [
  "gap-net",
  "gap-ngc-browser",
  "gap-ngc-computer",
+ "gap-ngc-peer",
  "gap-ngc-sdk",
  "gap-plan",
  "gap-proto",
