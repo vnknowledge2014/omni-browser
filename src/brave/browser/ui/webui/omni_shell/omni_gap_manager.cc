@@ -81,7 +81,20 @@ bool HasRuntimeTuningPatch(const base::DictValue& partial) {
 base::DictValue BuildRuntimeExtraConfig(const base::DictValue* gap) {
   base::DictValue extra;
   if (!gap) {
+    base::DictValue default_sub;
+    default_sub.Set("enabled", true);
+    default_sub.Set("socketPath", "");
+    extra.Set("subgraphUds", std::move(default_sub));
     return extra;
+  }
+  if (const base::DictValue* sub =
+          gap->FindDictByDottedPath("transportModes.subgraphUds")) {
+    extra.Set("subgraphUds", sub->Clone());
+  } else {
+    base::DictValue default_sub;
+    default_sub.Set("enabled", true);
+    default_sub.Set("socketPath", "");
+    extra.Set("subgraphUds", std::move(default_sub));
   }
   if (const base::DictValue* rt_prof = gap->FindDict("runtimeProfile")) {
     extra.Set("runtimeProfile", rt_prof->Clone());
@@ -1168,7 +1181,8 @@ void OmniGapManager::EnsureStartupInitialized() {
         const base::DictValue* ls = gap_cfg.FindDict("localServer");
         const base::DictValue* tm = gap_cfg.FindDict("transportModes");
         const bool any_tm =
-            tm && (tm->FindBoolByDottedPath("localIpc.enabled").value_or(false) ||
+            tm && (tm->FindDict("subgraphUds") != nullptr ||
+                   tm->FindBoolByDottedPath("localIpc.enabled").value_or(false) ||
                    tm->FindBoolByDottedPath("offlineLan.enabled").value_or(false) ||
                    tm->FindBoolByDottedPath("httpServer.enabled").value_or(false));
         if ((ls && ls->FindBool("enabled").value_or(false)) || any_tm) {

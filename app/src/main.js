@@ -2503,6 +2503,7 @@ const DEFAULT_STATE = {
       hasToken: false,
     },
     transportModes: {
+      subgraphUds: { enabled: true, socketPath: '' },
       localIpc: { enabled: false, socketPath: '' },
       offlineLan: {
         enabled: false,
@@ -13966,6 +13967,7 @@ function initGapSubsystem(userDataDir) {
           gapCfg.adaptiveEngine || DEFAULT_STATE.gap.adaptiveEngine
         ),
         localPeers: gapClientModule.normalizeLocalPeersConfig(gapCfg.localPeers || []),
+        subgraphUds: gapCfg.transportModes?.subgraphUds || { enabled: true, socketPath: '' },
         cua: gapCfg.cua || DEFAULT_STATE.gap.cua,
         hostHandler: (op, args) => gapBrowserServer.executeOperation(op, args),
       })
@@ -21199,6 +21201,7 @@ function registerIpcHandlers() {
           localPeers: gapClientModule.normalizeLocalPeersConfig(
             persistedState.gap.localPeers || []
           ),
+          subgraphUds: persistedState.gap.transportModes?.subgraphUds || { enabled: true, socketPath: '' },
           cua: persistedState.gap.cua || DEFAULT_STATE.gap.cua,
           hostHandler: (op, args) => gapBrowserServer.executeOperation(op, args),
         });
@@ -21783,6 +21786,7 @@ function registerIpcHandlers() {
     if (!persistedState.gap) persistedState.gap = JSON.parse(JSON.stringify(DEFAULT_STATE.gap));
     const prevTm = persistedState.gap.transportModes || DEFAULT_STATE.gap.transportModes;
     const nextTm = {
+      subgraphUds: { ...(prevTm.subgraphUds || { enabled: true, socketPath: '' }), ...(opts.subgraphUds || {}) },
       localIpc: { ...prevTm.localIpc, ...(opts.localIpc || {}) },
       offlineLan: { ...prevTm.offlineLan, ...(opts.offlineLan || {}) },
       httpServer: { ...prevTm.httpServer, ...(opts.httpServer || {}) },
@@ -21794,7 +21798,11 @@ function registerIpcHandlers() {
       return gapSidecarBridge.setTransportModes(nextTm);
     }
     if (nextTm.localIpc.enabled) {
-      const sockPath = nextTm.localIpc.socketPath || path.join(userDataDir, 'omni_gap_v13', 'hub.sock');
+      const rawSock = String(nextTm.localIpc.socketPath || '').trim().replace(/^unix:\/\//, '');
+      const expanded = rawSock.startsWith('~/')
+        ? path.join(require('os').homedir(), rawSock.slice(2))
+        : rawSock;
+      const sockPath = expanded || path.join(userDataDir, 'omni_gap_v13', 'hub.sock');
       await gapBrowserServer.startLocalIpc(sockPath);
     } else {
       await gapBrowserServer.stopLocalIpc();
@@ -21819,6 +21827,34 @@ function registerIpcHandlers() {
     assertTrustedShellSender(event);
     if (gapSidecarBridge.isRunning()) {
       return gapSidecarBridge.cuaDoctor(opts);
+    }
+    if (opts?.action === 'discover_local_sockets') {
+      const osMod = require('os');
+      const netMod = require('net');
+      const rawDir = String(opts?.runDir || '').trim().replace(/^unix:\/\//, '');
+      const runDir = rawDir
+        ? (rawDir.startsWith('~/') ? path.join(osMod.homedir(), rawDir.slice(2)) : rawDir)
+        : path.join(osMod.homedir(), '.gap', 'run');
+      const sockets = [];
+      try {
+        for (const name of fs.readdirSync(runDir)) {
+          if (!name.endsWith('.sock') || name === 'hub.sock' || name === 'omni-browser.sock') continue;
+          const full = path.join(runDir, name);
+          let st;
+          try { st = fs.lstatSync(full); } catch (_e) { continue; }
+          if (st.isSymbolicLink() || !st.isSocket()) continue;
+          const listening = await new Promise((resolve) => {
+            const client = netMod.createConnection({ path: full });
+            const timer = setTimeout(() => { client.destroy(); resolve(false); }, 350);
+            client.once('connect', () => { clearTimeout(timer); client.destroy(); resolve(true); });
+            client.once('error', () => { clearTimeout(timer); resolve(false); });
+          });
+          const id = name.replace(/\.sock$/i, '').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+          sockets.push({ id, fileName: name, path: full, endpoint: `unix://${full}`, listening });
+        }
+      } catch (_e) {}
+      sockets.sort((a, b) => a.id.localeCompare(b.id));
+      return { ok: true, runDir, selfSocket: null, sockets };
     }
     if (opts?.action === 'local_peers_doctor') {
       return gapClientModule.validateLocalPeersConfig(

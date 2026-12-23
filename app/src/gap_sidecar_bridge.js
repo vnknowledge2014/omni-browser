@@ -78,6 +78,7 @@ class GapSidecarBridge extends EventEmitter {
     microBatch = null,
     adaptiveEngine = null,
     localPeers = null,
+    subgraphUds = null,
     cua = null,
     hostHandler = null,
     binaryPath = '',
@@ -173,6 +174,9 @@ class GapSidecarBridge extends EventEmitter {
     }
     if (Array.isArray(localPeers) && localPeers.length > 0) {
       initPayload.localPeers = localPeers;
+    }
+    if (subgraphUds && typeof subgraphUds === 'object') {
+      initPayload.subgraphUds = subgraphUds;
     }
     if (cua && typeof cua === 'object') {
       initPayload.cua = cua;

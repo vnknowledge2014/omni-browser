@@ -12099,6 +12099,35 @@
         : `Snapshot Gen ${rt?.snapshotGeneration ?? 0}`;
     }
 
+    const subUds = modes.subgraphUds || cfg?.transportModes?.subgraphUds || {};
+    const subToggle = document.getElementById('settings-gap-mode-subgraph-uds');
+    const subEnabled = subUds.enabled !== false;
+    if (subToggle) subToggle.checked = subEnabled;
+    const subPill = document.getElementById('settings-gap-subgraph-uds-pill');
+    if (subPill) {
+      if (subUds.running) {
+        subPill.textContent = 'Listening · 0600';
+      } else if (subUds.error) {
+        subPill.textContent = 'Error';
+        subPill.title = String(subUds.error);
+      } else {
+        subPill.textContent = subEnabled ? 'Pending' : 'Stopped';
+      }
+    }
+    const subPathEl = document.getElementById('settings-gap-mode-subgraph-uds-path');
+    if (subPathEl) {
+      const displaySubUri = subUds.running
+        ? (subUds.boundEndpoint || (subUds.defaultPath ? `unix://${subUds.defaultPath}` : 'unix://~/.gap/run/omni-browser.sock'))
+        : (subUds.error ? `Error: ${subUds.error}` : (subUds.socketPath ? `Inactive (${subUds.socketPath})` : 'Inactive'));
+      subPathEl.textContent = displaySubUri;
+      subPathEl.title = displaySubUri;
+    }
+    const subInput = document.getElementById('settings-gap-subgraph-uds-input');
+    if (subInput && document.activeElement !== subInput) {
+      subInput.value = subUds.socketPath || '';
+      if (subUds.defaultPath) subInput.placeholder = subUds.defaultPath;
+    }
+
     const ipcToggle = document.getElementById('settings-gap-mode-local-ipc');
     if (ipcToggle) ipcToggle.checked = Boolean(ipc.enabled);
     const ipcPathEl = document.getElementById('settings-gap-mode-local-ipc-path');
@@ -12106,6 +12135,10 @@
       ipcPathEl.textContent = ipc.enabled
         ? (ipc.boundEndpoint || ipc.uri || (ipc.socketPath ? `unix://${ipc.socketPath}` : 'Active (0600)'))
         : 'Inactive';
+    }
+    const ipcInput = document.getElementById('settings-gap-local-ipc-input');
+    if (ipcInput && document.activeElement !== ipcInput) {
+      ipcInput.value = ipc.socketPath || cfg?.transportModes?.localIpc?.socketPath || '';
     }
 
     const lanToggle = document.getElementById('settings-gap-mode-offline-lan');
@@ -23286,15 +23319,56 @@
     });
 
     // Multi-Mode Transports & Offline LAN Pairing Controls (GAP v2.0.1)
+    const applySubgraphUdsUpdate = async () => {
+      if (typeof api?.gapSetTransportModes !== 'function') {
+        showToast('gapSetTransportModes bridge unavailable');
+        return;
+      }
+      const subChk = document.getElementById('settings-gap-mode-subgraph-uds');
+      const subIn = document.getElementById('settings-gap-subgraph-uds-input');
+      const socketPath = String(subIn?.value || '').trim();
+      const res = await api.gapSetTransportModes({
+        subgraphUds: { enabled: Boolean(subChk?.checked), socketPath },
+      });
+      if (res?.runtime || res?.transportModes) {
+        gapState.runtime = res.runtime || Object.assign({}, gapState.runtime || {}, { transportModes: res.transportModes });
+      }
+      await hydrateGapState();
+      renderGapSettingsPanel();
+      if (res?.ok === false) {
+        showToast(`Desktop Subgraph UDS update failed: ${res.error || 'error'}`);
+      } else {
+        showToast(subChk?.checked ? 'Desktop Subgraph UDS enabled (gap.ngc.v1)' : 'Desktop Subgraph UDS stopped');
+      }
+    };
+    document.getElementById('settings-gap-mode-subgraph-uds')?.addEventListener('change', () => void applySubgraphUdsUpdate());
+    document.getElementById('btn-settings-gap-subgraph-uds-apply')?.addEventListener('click', () => void applySubgraphUdsUpdate());
+    document.getElementById('btn-settings-gap-copy-subgraph-uds')?.addEventListener('click', () => {
+      const sub = gapState.runtime?.transportModes?.subgraphUds || gapState.config?.transportModes?.subgraphUds || {};
+      const uri = sub.boundEndpoint || (sub.socketPath ? (sub.socketPath.startsWith('unix://') ? sub.socketPath : `unix://${sub.socketPath}`) : (sub.defaultPath ? `unix://${sub.defaultPath}` : 'unix://~/.gap/run/omni-browser.sock'));
+      api?.copyText?.(uri);
+      showToast('Copied Desktop Subgraph URI');
+    });
+    document.getElementById('btn-settings-gap-copy-subgraph-toml')?.addEventListener('click', () => {
+      const sub = gapState.runtime?.transportModes?.subgraphUds || gapState.config?.transportModes?.subgraphUds || {};
+      const uri = sub.boundEndpoint || (sub.socketPath ? (sub.socketPath.startsWith('unix://') ? sub.socketPath : `unix://${sub.socketPath}`) : (sub.defaultPath ? `unix://${sub.defaultPath}` : 'unix://~/.gap/run/omni-browser.sock'));
+      const snippet = `[[branches]]\nid = "omni_browser"\nprotocol = "peer"\n[branches.peer]\ntransport = "unix"\nendpoint = "${uri}"\n`;
+      api?.copyText?.(snippet);
+      showToast('Copied gap.toml snippet for Omni Browser subgraph');
+    });
+
     const applyTransportModesToggle = async () => {
       if (typeof api?.gapSetTransportModes !== 'function') {
         showToast('gapSetTransportModes bridge unavailable');
         return;
       }
       const ipcChk = document.getElementById('settings-gap-mode-local-ipc');
+      const ipcIn = document.getElementById('settings-gap-local-ipc-input');
       const lanChk = document.getElementById('settings-gap-mode-offline-lan');
+      const ipcPayload = { enabled: Boolean(ipcChk?.checked) };
+      if (ipcIn) ipcPayload.socketPath = String(ipcIn.value || '').trim();
       const res = await api.gapSetTransportModes({
-        localIpc: { enabled: Boolean(ipcChk?.checked) },
+        localIpc: ipcPayload,
         offlineLan: { enabled: Boolean(lanChk?.checked) },
       });
       if (res?.runtime || res?.transportModes) {
@@ -23309,6 +23383,7 @@
       }
     };
     document.getElementById('settings-gap-mode-local-ipc')?.addEventListener('change', () => void applyTransportModesToggle());
+    document.getElementById('btn-settings-gap-local-ipc-apply')?.addEventListener('click', () => void applyTransportModesToggle());
     document.getElementById('settings-gap-mode-offline-lan')?.addEventListener('change', () => void applyTransportModesToggle());
     document.getElementById('btn-settings-gap-copy-ipc')?.addEventListener('click', () => {
       const ipc = gapState.runtime?.transportModes?.localIpc || gapState.config?.transportModes?.localIpc || {};
@@ -23438,6 +23513,68 @@
       if (sshIdEl) sshIdEl.value = '';
       if (sshKhEl) sshKhEl.value = '';
       showToast(`Saved local peer ${id} (${transport} · default T2)`);
+    });
+    document.getElementById('btn-settings-gap-scan-run-sockets')?.addEventListener('click', async () => {
+      const box = document.getElementById('settings-gap-discovered-sockets');
+      const res = await api?.gapCuaDoctor?.({ action: 'discover_local_sockets' });
+      const sockets = Array.isArray(res?.sockets) ? res.sockets : [];
+      if (!box) return;
+      box.hidden = false;
+      if (!sockets.length) {
+        const empty = document.createElement('div');
+        empty.className = 'settings-row-desc';
+        empty.textContent = `No sibling sockets found in ${res?.runDir || '~/.gap/run'}.`;
+        box.replaceChildren(empty);
+        showToast('No sibling ~/.gap/run/*.sock found');
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      sockets.forEach((sock) => {
+        const item = document.createElement('div');
+        item.className = 'gap-gateway-item';
+        const head = document.createElement('div');
+        head.className = 'gap-gateway-item-head';
+        const title = document.createElement('span');
+        title.className = 'gap-gateway-item-title';
+        title.textContent = sock.id || sock.fileName;
+        const stChip = document.createElement('span');
+        stChip.className = 'status-chip';
+        stChip.textContent = sock.listening ? 'Listening' : 'Offline';
+        head.append(title, stChip);
+        const ep = document.createElement('div');
+        ep.className = 'gap-gateway-item-url';
+        ep.textContent = sock.endpoint;
+        const actions = document.createElement('div');
+        actions.className = 'gap-gateway-item-actions';
+        const mountBtn = document.createElement('button');
+        mountBtn.type = 'button';
+        mountBtn.className = 'arc-pill-action';
+        mountBtn.textContent = 'Mount (T2)';
+        mountBtn.onclick = async () => {
+          const cur = Array.isArray(gapState.config?.localPeers) ? gapState.config.localPeers.slice() : [];
+          const entry = {
+            id: sock.id,
+            transport: 'unix',
+            endpoint: sock.endpoint,
+            enabled: true,
+            args: [],
+            sha256: null,
+            idleTtlMs: null,
+            sshIdentityFile: null,
+            sshKnownHostsFile: null,
+          };
+          const idx = cur.findIndex((p) => p.id === sock.id);
+          if (idx >= 0) cur[idx] = entry;
+          else cur.push(entry);
+          await saveGapConfigPartial({ localPeers: cur });
+          showToast(`Mounted sibling socket ${sock.id} (default T2)`);
+        };
+        actions.appendChild(mountBtn);
+        item.append(head, ep, actions);
+        frag.appendChild(item);
+      });
+      box.replaceChildren(frag);
+      showToast(`Found ${sockets.length} sibling socket(s)`);
     });
     document.getElementById('btn-settings-gap-local-peer-doctor')?.addEventListener('click', async () => {
       const outEl = document.getElementById('settings-gap-local-peers-doctor-result');

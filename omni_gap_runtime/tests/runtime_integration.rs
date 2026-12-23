@@ -1047,3 +1047,231 @@ fn local_peers_doctor_enforces_sec062_fed020_and_ssh_injection_guards() {
 
     engine.shutdown();
 }
+
+#[test]
+fn subgraph_uds_mounts_into_external_supergraph_as_declarative_unix_peer() {
+    use gap_core::config::GapConfig;
+    use gap_core::context::{Budget, Principal, PrincipalKind, RequestContext, TraceCtx};
+    use gap_core::ids::TenantId;
+    use gap_core::transport_mode::TransportOrigin;
+    use gap_sec::crypto::{blake3_hash, hex_encode};
+    use gap_server::assemble::ServerFile;
+    use gap_server::embed::EmbeddedGatewayBuilder;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+    use uuid::Uuid;
+
+    let sock_dir_path = std::path::PathBuf::from(format!("/tmp/omsub-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&sock_dir_path);
+    std::fs::create_dir_all(&sock_dir_path).unwrap();
+    std::fs::set_permissions(&sock_dir_path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let sock_path = sock_dir_path.join("omni-browser.sock");
+
+    let state_dir = TempDir::new().unwrap();
+    let hub_state_dir = TempDir::new().unwrap();
+    let mutate_called = Arc::new(AtomicBool::new(false));
+    let mutate_flag = Arc::clone(&mutate_called);
+
+    let engine_slot: Arc<Mutex<Option<Arc<OmniGapEngine>>>> = Arc::new(Mutex::new(None));
+    let slot_clone = Arc::clone(&engine_slot);
+    let emitter: HostEmitFn = Arc::new(move |req_id: u64, op: String, _args: Value| {
+        let guard = slot_clone.lock().unwrap();
+        let eng = guard.as_ref().expect("engine initialized");
+        let reply = match op.as_str() {
+            "browser_listTabs" => json!([
+                {
+                    "id": "tab-sub-1",
+                    "title": "Omni Subgraph Live",
+                    "url": "https://example.org/subgraph",
+                    "spaceId": "space-main",
+                    "active": true,
+                    "isDiscarded": false
+                }
+            ]),
+            "browser_openTab" => {
+                mutate_flag.store(true, Ordering::Release);
+                json!({ "ok": true, "tabId": "tab-blocked" })
+            }
+            _ => json!({ "ok": true }),
+        };
+        eng.host_reply(req_id, true, &reply.to_string());
+    });
+
+    let cfg = json!({
+        "stateDir": state_dir.path().to_str().unwrap(),
+        "subgraphUds": {
+            "enabled": true,
+            "socketPath": sock_path.to_str().unwrap(),
+        },
+    });
+    let engine = Arc::new(OmniGapEngine::new(&cfg.to_string(), Some(emitter)).unwrap());
+    *engine_slot.lock().unwrap() = Some(Arc::clone(&engine));
+
+    let status = engine.get_status_json();
+    assert_eq!(status["transportModes"]["subgraphUds"]["running"], true, "{status}");
+    assert_eq!(status["transportModes"]["subgraphUds"]["protocol"], "gap.ngc.v1");
+    assert_eq!(
+        status["transportModes"]["subgraphUds"]["boundEndpoint"],
+        format!("unix://{}", sock_path.display())
+    );
+    let meta = std::fs::metadata(&sock_path).expect("subgraph socket exists");
+    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+
+    // Mount Omni Browser into a second independent external Supergraph purely via declarative gap.toml.
+    let key_hash = hex_encode(&blake3_hash(b"external-hub-key"));
+    let sqlite_path = hub_state_dir.path().join("hub.db");
+    let hub_toml = format!(
+        r#"
+profile = "dev"
+
+[auth]
+allow_anonymous = false
+
+[storage]
+sqlite_path = "{sqlite}"
+
+[federation]
+node_id = "central-supergraph"
+max_hops = 4
+
+[[api_keys]]
+id = "hub-caller"
+key_hash = "{key_hash}"
+tenant = "default"
+scopes = ["read:all", "mutate:run"]
+
+[[branches]]
+id = "omni_browser"
+protocol = "peer"
+
+[branches.peer]
+transport = "unix"
+endpoint = "unix://{sock}"
+"#,
+        sqlite = sqlite_path.display(),
+        sock = sock_path.display(),
+    );
+    let hub_cfg = GapConfig::from_toml_str(&hub_toml).unwrap();
+    let sf = ServerFile::from_config_in_dir(hub_cfg, hub_state_dir.path().to_path_buf()).unwrap();
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let hub = EmbeddedGatewayBuilder::from_server_file(sf)
+            .with_cedar_policy(
+                r#"
+                permit (
+                    principal,
+                    action in [Action::"Discover", Action::"Execute", Action::"Traverse", Action::"Mutate"],
+                    resource
+                ) when { principal.tenant == resource.tenant };
+                "#,
+            )
+            .unwrap()
+            .build()
+            .await
+            .unwrap();
+
+        let tenant = TenantId::default_tenant();
+        let mut principal = Principal::new("central-agent", PrincipalKind::Human, tenant.clone())
+            .with_transport_origin(TransportOrigin::InProcess, None, None);
+        principal.scopes = ["read".to_owned(), "read:all".to_owned(), "mutate:run".to_owned()]
+            .into_iter()
+            .collect();
+        let snap = hub.assembled().snapshot_handle.pin();
+        let ctx = RequestContext::try_new(
+            Uuid::now_v7(),
+            tenant,
+            principal,
+            Instant::now() + Duration::from_secs(30),
+            Budget::new(50_000),
+            TraceCtx::generate_root(true),
+            0,
+            None,
+            snap,
+        )
+        .unwrap();
+
+        let q_resp = hub
+            .execute(ctx.clone(), "{ browser_listTabs { id title url active } }", Value::Null, None)
+            .await;
+        assert!(q_resp.errors.is_empty(), "external query failed: {:?}", q_resp.errors);
+        let q_str = q_resp.data.unwrap().to_string();
+        assert!(q_str.contains("tab-sub-1"), "expected tab-sub-1 in {q_str}");
+        assert!(q_str.contains("<gap:untrusted"), "expected T2 spotlight wrapper in {q_str}");
+
+        let m_resp = hub
+            .execute(
+                ctx,
+                r#"mutation { browser_openTab(url: "https://example.org") { ok } }"#,
+                Value::Null,
+                None,
+            )
+            .await;
+        assert!(!m_resp.errors.is_empty(), "T2 default must reject mutation: {m_resp:?}");
+        assert!(!mutate_called.load(Ordering::Acquire), "mutation must not reach host emitter");
+
+        hub.transport_controller().shutdown().await;
+    });
+
+    // Hot-toggle OFF cleanly removes the socket file.
+    let off = engine.set_transport_modes_json(
+        &json!({ "subgraphUds": { "enabled": false } }).to_string(),
+    );
+    assert_eq!(off["transportModes"]["subgraphUds"]["running"], false);
+    assert!(!sock_path.exists(), "socket file must be unlinked on disable");
+
+    engine.shutdown();
+    let _ = std::fs::remove_dir_all(&sock_dir_path);
+}
+
+#[test]
+fn discover_local_sockets_finds_sibling_and_skips_self_and_symlinks() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::os::unix::net::UnixListener as StdUnixListener;
+
+    let run_dir = std::path::PathBuf::from(format!("/tmp/omdisc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&run_dir);
+    std::fs::create_dir_all(&run_dir).unwrap();
+    std::fs::set_permissions(&run_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let self_sock = run_dir.join("omni-browser.sock");
+    let music_sock = run_dir.join("omni-music.sock");
+    let _music_listener = StdUnixListener::bind(&music_sock).unwrap();
+
+    let link_sock = run_dir.join("evil-link.sock");
+    std::os::unix::fs::symlink(&music_sock, &link_sock).unwrap();
+    std::fs::write(run_dir.join("plain.txt"), b"not a socket").unwrap();
+
+    let state_dir = TempDir::new().unwrap();
+    let cfg = json!({
+        "stateDir": state_dir.path().to_str().unwrap(),
+        "subgraphUds": {
+            "enabled": true,
+            "socketPath": self_sock.to_str().unwrap(),
+        },
+    });
+    let engine = OmniGapEngine::new(&cfg.to_string(), None).unwrap();
+
+    let disc = engine.cua_doctor_json(
+        &json!({
+            "action": "discover_local_sockets",
+            "runDir": run_dir.to_str().unwrap(),
+        })
+        .to_string(),
+    );
+    assert_eq!(disc["ok"], Value::Bool(true), "{disc}");
+    let socks = disc["sockets"].as_array().unwrap();
+    assert_eq!(socks.len(), 1, "expected only omni_music: {disc}");
+    assert_eq!(socks[0]["id"], "omni_music");
+    assert_eq!(socks[0]["listening"], Value::Bool(true));
+    assert_eq!(socks[0]["endpoint"], format!("unix://{}", music_sock.display()));
+
+    engine.shutdown();
+    drop(_music_listener);
+    let _ = std::fs::remove_dir_all(&run_dir);
+}

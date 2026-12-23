@@ -61,6 +61,97 @@ pub const GAP_PROTOCOL_REV: &str = "d39280af";
 const DECLARATIVE_PEER_TRANSPORTS: &[&str] = &["unix", "stdio", "ssh", "grpc", "http"];
 const RESERVED_BRANCH_IDS: &[&str] = &["browser", "browser_cua", "computer_cua"];
 
+fn expand_socket_path(raw: &str, default_path: PathBuf) -> PathBuf {
+    let trimmed = raw.trim();
+    let stripped = trimmed.strip_prefix("unix://").unwrap_or(trimmed).trim();
+    if stripped.is_empty() {
+        return default_path;
+    }
+    if stripped == "~" {
+        return std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or(default_path);
+    }
+    if let Some(rest) = stripped.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+            return PathBuf::from(home).join(rest);
+        }
+    }
+    PathBuf::from(stripped)
+}
+
+fn default_subgraph_uds_path(state_dir: &std::path::Path) -> PathBuf {
+    if let Ok(env_sock) = std::env::var("OMNI_BROWSER_GAP_SOCKET") {
+        if !env_sock.trim().is_empty() {
+            let fallback = state_dir.join("omni-browser.sock");
+            return expand_socket_path(&env_sock, fallback);
+        }
+    }
+    #[cfg(unix)]
+    {
+        if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+            return PathBuf::from(home)
+                .join(".gap")
+                .join("run")
+                .join("omni-browser.sock");
+        }
+    }
+    state_dir.join("omni-browser.sock")
+}
+
+fn parse_subgraph_uds_config(cfg_val: &Value) -> (bool, Option<String>) {
+    let sec = cfg_val
+        .get("subgraphUds")
+        .or_else(|| cfg_val.get("subgraph_uds"))
+        .or_else(|| {
+            cfg_val
+                .get("transportModes")
+                .or_else(|| cfg_val.get("transport_modes"))
+                .and_then(|tm| tm.get("subgraphUds").or_else(|| tm.get("subgraph_uds")))
+        });
+    let Some(obj) = sec.and_then(Value::as_object) else {
+        return (false, None);
+    };
+    let enabled = obj.get("enabled").and_then(Value::as_bool).unwrap_or(false);
+    let socket_path = obj
+        .get("socketPath")
+        .or_else(|| obj.get("unix_socket"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    (enabled, socket_path)
+}
+
+struct SubgraphUdsState {
+    enabled: bool,
+    configured_path: Option<String>,
+    bound_path: Option<PathBuf>,
+    bound_by_us: bool,
+    error: Option<String>,
+    #[cfg(unix)]
+    shutdown: Option<gap_ngc_sdk::uds::CancellationToken>,
+    #[cfg(unix)]
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Default for SubgraphUdsState {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            configured_path: None,
+            bound_path: None,
+            bound_by_us: false,
+            error: None,
+            #[cfg(unix)]
+            shutdown: None,
+            #[cfg(unix)]
+            task: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct LocalPeerConfig {
     id: String,
@@ -1263,6 +1354,7 @@ pub struct OmniGapEngine {
     cua_kill_switch: AtomicBool,
     sas_nonces: std::sync::Mutex<BTreeMap<String, [u8; 32]>>,
     local_peers: Vec<LocalPeerRuntimeState>,
+    subgraph_uds: std::sync::Mutex<SubgraphUdsState>,
 }
 
 impl OmniGapEngine {
@@ -1666,7 +1758,8 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             }
         };
 
-        Ok(Self {
+        let (sub_enabled, sub_path) = parse_subgraph_uds_config(&cfg_val);
+        let engine = Self {
             rt,
             gateway: Arc::new(gateway),
             dispatcher,
@@ -1678,7 +1771,137 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             cua_kill_switch: AtomicBool::new(false),
             sas_nonces: std::sync::Mutex::new(BTreeMap::new()),
             local_peers,
-        })
+            subgraph_uds: std::sync::Mutex::new(SubgraphUdsState::default()),
+        };
+        if sub_enabled {
+            engine.reconcile_subgraph_uds(true, sub_path);
+        } else if sub_path.is_some() {
+            if let Ok(mut guard) = engine.subgraph_uds.lock() {
+                guard.configured_path = sub_path;
+            }
+        }
+        Ok(engine)
+    }
+
+    fn stop_subgraph_uds(&self) {
+        #[cfg(unix)]
+        let (maybe_shutdown, maybe_task, maybe_path, bound_by_us) = {
+            let Ok(mut guard) = self.subgraph_uds.lock() else {
+                return;
+            };
+            let sh = guard.shutdown.take();
+            let tk = guard.task.take();
+            let bp = guard.bound_path.take();
+            let owned = guard.bound_by_us;
+            guard.bound_by_us = false;
+            (sh, tk, bp, owned)
+        };
+        #[cfg(unix)]
+        {
+            if let Some(cancel) = maybe_shutdown {
+                cancel.cancel();
+            }
+            if let Some(handle) = maybe_task {
+                let _ = self.rt.block_on(handle);
+            }
+            if bound_by_us {
+                if let Some(path) = maybe_path {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            if let Ok(mut guard) = self.subgraph_uds.lock() {
+                guard.bound_path = None;
+                guard.bound_by_us = false;
+            }
+        }
+    }
+
+    fn reconcile_subgraph_uds(&self, enabled: bool, configured_path: Option<String>) {
+        let target = expand_socket_path(
+            configured_path.as_deref().unwrap_or(""),
+            default_subgraph_uds_path(&self.state_dir),
+        );
+        {
+            if let Ok(mut guard) = self.subgraph_uds.lock() {
+                if enabled && guard.bound_by_us && guard.bound_path.as_ref() == Some(&target) {
+                    guard.enabled = true;
+                    guard.configured_path = configured_path;
+                    guard.error = None;
+                    return;
+                }
+            }
+        }
+
+        self.stop_subgraph_uds();
+
+        if !enabled {
+            if let Ok(mut guard) = self.subgraph_uds.lock() {
+                guard.enabled = false;
+                guard.configured_path = configured_path;
+                guard.error = None;
+            }
+            return;
+        }
+
+        #[cfg(unix)]
+        {
+            let dispatcher = Arc::clone(&self.dispatcher);
+            let target_for_bind = target.clone();
+            let bind_res = self.rt.block_on(async move {
+                let listener = gap_ngc_sdk::uds::bind_secure_uds(&target_for_bind)?;
+                let owner_uid = gap_ngc_sdk::uds::socket_owner_uid(&target_for_bind)?;
+                let core = Arc::new(gap_ngc_sdk::core::ServerCore::new(
+                    OmniBrowserConnector::new(dispatcher),
+                    gap_ngc_sdk::core::ServerConfig::default(),
+                ));
+                let cancel = gap_ngc_sdk::uds::CancellationToken::new();
+                let stop_clone = cancel.clone();
+                let task = tokio::spawn(async move {
+                    let _ = gap_ngc_sdk::uds::serve_uds_with_listener(
+                        listener,
+                        owner_uid,
+                        core,
+                        gap_ngc_sdk::uds::UdsServeOptions::default(),
+                        stop_clone,
+                    )
+                    .await;
+                });
+                Ok::<_, std::io::Error>((cancel, task))
+            });
+            if let Ok(mut guard) = self.subgraph_uds.lock() {
+                guard.enabled = true;
+                guard.configured_path = configured_path;
+                match bind_res {
+                    Ok((cancel, task)) => {
+                        guard.bound_path = Some(target);
+                        guard.bound_by_us = true;
+                        guard.error = None;
+                        guard.shutdown = Some(cancel);
+                        guard.task = Some(task);
+                    }
+                    Err(err) => {
+                        guard.bound_path = None;
+                        guard.bound_by_us = false;
+                        guard.error = Some(err.to_string());
+                        guard.shutdown = None;
+                        guard.task = None;
+                    }
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            if let Ok(mut guard) = self.subgraph_uds.lock() {
+                guard.enabled = true;
+                guard.configured_path = configured_path;
+                guard.bound_path = None;
+                guard.bound_by_us = false;
+                guard.error = Some("unix:// desktop subgraph UDS requires a Unix host".to_owned());
+            }
+        }
     }
 
     pub fn host_reply(&self, req_id: u64, ok: bool, payload_json: &str) -> bool {
@@ -1967,6 +2190,27 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             "foreachPersistedLimits": true,
         });
 
+        let subgraph_uds_json = match self.subgraph_uds.lock() {
+            Ok(sub) => json!({
+                "enabled": sub.enabled,
+                "running": sub.bound_by_us && sub.bound_path.is_some(),
+                "protocol": "gap.ngc.v1",
+                "boundEndpoint": sub.bound_path.as_ref().map(|p| format!("unix://{}", p.display())),
+                "socketPath": sub.configured_path,
+                "defaultPath": default_subgraph_uds_path(&self.state_dir).display().to_string(),
+                "error": sub.error,
+            }),
+            Err(_) => json!({
+                "enabled": false,
+                "running": false,
+                "protocol": "gap.ngc.v1",
+                "boundEndpoint": Value::Null,
+                "socketPath": Value::Null,
+                "defaultPath": default_subgraph_uds_path(&self.state_dir).display().to_string(),
+                "error": "subgraph_uds lock poisoned",
+            }),
+        };
+
         let local_peers_json = json!({
             "supportedTransports": DECLARATIVE_PEER_TRANSPORTS,
             "defaultTrustTier": "T2",
@@ -2088,6 +2332,7 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             },
             "transportModes": {
                 "activeModeCount": modes_snap.active_mode_count,
+                "subgraphUds": subgraph_uds_json,
                 "localIpc": {
                     "enabled": modes_snap.local_ipc.enabled,
                     "boundEndpoint": modes_snap.local_ipc.bound_endpoint,
@@ -2195,6 +2440,80 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             .to_ascii_lowercase();
 
         match action.as_str() {
+            "discover_local_sockets" => {
+                let default_run_dir = std::env::var_os("HOME")
+                    .filter(|h| !h.is_empty())
+                    .map(|h| PathBuf::from(h).join(".gap").join("run"))
+                    .unwrap_or_else(|| self.state_dir.clone());
+                let run_dir = req
+                    .get("runDir")
+                    .or_else(|| req.get("run_dir"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| expand_socket_path(s, default_run_dir.clone()))
+                    .unwrap_or(default_run_dir);
+                let self_bound = self
+                    .subgraph_uds
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.bound_path.clone());
+                let mut sockets: Vec<Value> = Vec::new();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::FileTypeExt;
+                    if let Ok(entries) = std::fs::read_dir(&run_dir) {
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            let file_name = entry.file_name().to_string_lossy().into_owned();
+                            if !file_name.ends_with(".sock") || file_name == "hub.sock" {
+                                continue;
+                            }
+                            if self_bound.as_ref() == Some(&path) {
+                                continue;
+                            }
+                            if self_bound.is_none()
+                                && path == default_subgraph_uds_path(&self.state_dir)
+                            {
+                                continue;
+                            }
+                            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                                continue;
+                            };
+                            if meta.file_type().is_symlink() || !meta.file_type().is_socket() {
+                                continue;
+                            }
+                            let listening = std::os::unix::net::UnixStream::connect(&path).is_ok();
+                            let stem = file_name
+                                .strip_suffix(".sock")
+                                .unwrap_or(&file_name)
+                                .to_ascii_lowercase();
+                            let id: String = stem
+                                .chars()
+                                .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+                                .collect();
+                            sockets.push(json!({
+                                "id": id,
+                                "fileName": file_name,
+                                "path": path.display().to_string(),
+                                "endpoint": format!("unix://{}", path.display()),
+                                "listening": listening,
+                            }));
+                        }
+                    }
+                    sockets.sort_by(|a, b| {
+                        a.get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .cmp(b.get("id").and_then(Value::as_str).unwrap_or(""))
+                    });
+                }
+                return json!({
+                    "ok": true,
+                    "runDir": run_dir.display().to_string(),
+                    "selfSocket": self_bound.map(|p| p.display().to_string()),
+                    "sockets": sockets,
+                });
+            }
             "local_peers_doctor" => {
                 let peers_to_check: Vec<LocalPeerConfig> = if req.get("localPeers").is_some()
                     || req.get("local_peers").is_some()
@@ -2562,6 +2881,43 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             Err(e) => return json!({ "ok": false, "error": format!("invalid transportModes JSON: {e}") }),
         };
 
+        if let Some(sub) = req.get("subgraphUds").or_else(|| req.get("subgraph_uds")) {
+            let (cur_enabled, cur_path) = self
+                .subgraph_uds
+                .lock()
+                .map(|g| (g.enabled, g.configured_path.clone()))
+                .unwrap_or((false, None));
+            let next_enabled = sub
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(cur_enabled);
+            let next_path = if let Some(raw_sock) = sub
+                .get("socketPath")
+                .or_else(|| sub.get("unix_socket"))
+                .and_then(Value::as_str)
+            {
+                let trimmed = raw_sock.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_owned())
+                }
+            } else {
+                cur_path
+            };
+            self.reconcile_subgraph_uds(next_enabled, next_path);
+        }
+
+        let has_ctrl_change = req.get("localIpc").is_some()
+            || req.get("local_ipc").is_some()
+            || req.get("offlineLan").is_some()
+            || req.get("offline_lan").is_some()
+            || req.get("httpServer").is_some()
+            || req.get("http_server").is_some();
+        if !has_ctrl_change {
+            return self.get_status_json();
+        }
+
         let cur = self.gateway.transport_controller().active_modes();
         let mut next = TransportModesConfig {
             local_ipc: LocalIpcModeConfig {
@@ -2590,7 +2946,11 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
                 next.local_ipc.unix_socket = if trimmed.is_empty() {
                     None
                 } else {
-                    Some(trimmed.to_owned())
+                    Some(
+                        expand_socket_path(trimmed, self.state_dir.join("hub.sock"))
+                            .display()
+                            .to_string(),
+                    )
                 };
             }
         }
@@ -2845,8 +3205,15 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
     }
 
     pub fn shutdown(&self) {
+        self.stop_subgraph_uds();
         self.rt
             .block_on(self.gateway.transport_controller().shutdown());
+    }
+}
+
+impl Drop for OmniGapEngine {
+    fn drop(&mut self) {
+        self.stop_subgraph_uds();
     }
 }
 

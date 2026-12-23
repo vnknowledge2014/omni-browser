@@ -4262,15 +4262,39 @@
                 <span>Multi-Mode Transports &amp; Offline LAN Pairing</span>
                 <span id="settings-gap-modes-summary-pill" class="status-chip">0/3 Active</span>
               </div>
-              <div class="settings-row-desc">Hot-toggle <code>local_ipc</code> (<code>unix://</code> 0600), <code>offline_lan</code> (<code>lan+pqc://</code> + RFC 10073 pairing), and loopback HTTP/QUIC independently without restarting Omni Browser.</div>
+              <div class="settings-row-desc">Expose Omni Browser as an NGC v1 local subgraph (<code>unix://~/.gap/run/omni-browser.sock</code>), hot-toggle GAP-QL <code>local_ipc</code>, <code>offline_lan</code> (<code>lan+pqc://</code>), and loopback HTTP/QUIC without restarting.</div>
 
               <div class="settings-row">
                 <div>
-                  <label class="settings-row-title" for="settings-gap-mode-local-ipc">Local Unix IPC Transport (<code>unix://</code>)</label>
+                  <label class="settings-row-title" for="settings-gap-mode-subgraph-uds">Desktop Subgraph Socket (<code>gap.ngc.v1</code> · Default ON) <span id="settings-gap-subgraph-uds-pill" class="status-chip">Listening</span></label>
+                  <div class="settings-row-desc">For a central Supergraph (<code>gap-server</code> / OmniUltraAgentKit) mounting <code>unix://</code> peer — 0 TCP ports, mode <code>0600</code> kernel peercred auth</div>
+                  <div class="gap-inline-code-row">
+                    <code id="settings-gap-mode-subgraph-uds-path" class="gap-inline-code">~/.gap/run/omni-browser.sock</code>
+                    <button id="btn-settings-gap-copy-subgraph-uds" class="popover-action-btn" type="button">Copy URI</button>
+                    <button id="btn-settings-gap-copy-subgraph-toml" class="popover-action-btn" type="button">Copy gap.toml</button>
+                  </div>
+                  <div class="settings-inline-input">
+                    <input id="settings-gap-subgraph-uds-input" class="code-field" type="text" placeholder="~/.gap/run/omni-browser.sock" spellcheck="false" autocomplete="off" aria-label="Desktop Subgraph UDS Socket Path">
+                    <button id="btn-settings-gap-subgraph-uds-apply" class="popover-action-btn" type="button">Apply Path</button>
+                  </div>
+                </div>
+                <label class="arc-switch">
+                  <input id="settings-gap-mode-subgraph-uds" type="checkbox" checked aria-label="Enable Desktop Subgraph UDS Socket">
+                  <span class="arc-slider"></span>
+                </label>
+              </div>
+
+              <div class="settings-row">
+                <div>
+                  <label class="settings-row-title" for="settings-gap-mode-local-ipc">Local Unix IPC Transport (<code>unix://</code> GAP-QL Hub)</label>
                   <div class="settings-row-desc">Mode <code>0700</code> dir &amp; <code>0600</code> socket with <code>SO_PEERCRED</code> / <code>LOCAL_PEERCRED</code> uid checks</div>
                   <div class="gap-inline-code-row">
                     <code id="settings-gap-mode-local-ipc-path" class="gap-inline-code">Inactive</code>
                     <button id="btn-settings-gap-copy-ipc" class="popover-action-btn" type="button">Copy URI</button>
+                  </div>
+                  <div class="settings-inline-input">
+                    <input id="settings-gap-local-ipc-input" class="code-field" type="text" placeholder="~/.gap/run/hub.sock (default: profile hub.sock)" spellcheck="false" autocomplete="off" aria-label="Local IPC Hub Socket Path">
+                    <button id="btn-settings-gap-local-ipc-apply" class="popover-action-btn" type="button">Apply Path</button>
                   </div>
                 </div>
                 <label class="arc-switch">
@@ -4358,8 +4382,10 @@
                 <div class="gap-form-actions">
                   <div class="settings-inline-btns">
                     <button id="btn-settings-gap-local-peer-add" class="arc-pill-action" type="button">Add Local Peer</button>
+                    <button id="btn-settings-gap-scan-run-sockets" class="popover-action-btn" type="button">Scan ~/.gap/run/*.sock</button>
                     <button id="btn-settings-gap-local-peer-doctor" class="popover-action-btn" type="button">Run Peer Doctor (FED-020 / SEC-062)</button>
                   </div>
+                  <div id="settings-gap-discovered-sockets" class="gap-gateways-list" hidden></div>
                   <div id="settings-gap-local-peers-doctor-result" class="gap-probe-result gap-mono-block" hidden aria-live="polite"></div>
                 </div>
               </div>

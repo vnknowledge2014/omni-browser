@@ -478,6 +478,11 @@ base::DictValue OmniStateStore::BuildDefaultGapConfig() {
   gap.Set("localServer", std::move(local_server));
 
   base::DictValue transport_modes;
+  base::DictValue subgraph_uds;
+  subgraph_uds.Set("enabled", true);
+  subgraph_uds.Set("socketPath", "");
+  transport_modes.Set("subgraphUds", std::move(subgraph_uds));
+
   base::DictValue local_ipc;
   local_ipc.Set("enabled", false);
   local_ipc.Set("socketPath", "");
