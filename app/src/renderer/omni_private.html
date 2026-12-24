@@ -2994,7 +2994,7 @@
         } else if (cmd === 'top-edge-hover-leave') {
           hideTopEdgePill(false);
         } else if (cmd === 'edge-hover-enter') {
-          if (arcWindow.dataset.sidebarState === 'hidden') {
+          if (state?.sidebarCollapsed) {
             enterFloatingSidebar();
           }
         } else if (cmd === 'edge-hover-leave') {

@@ -2947,7 +2947,16 @@
       hoveredSplitPaneTabId = null;
       hoveredSplitGutterId = null;
       syncShellOnTopDataset();
-      api?.notifySidebarHoverState?.({ splitHover: false, splitDragging: false, hoveredPaneTabId: null });
+      const curSidebarState =
+        els.arcWindow?.dataset?.sidebarState || (appState?.sidebarHidden ? 'hidden' : 'anchored');
+      api?.notifySidebarHoverState?.({
+        splitHover: false,
+        splitDragging: false,
+        hoveredPaneTabId: null,
+        sidebarHidden: Boolean(appState?.sidebarHidden),
+        sidebarState: curSidebarState,
+        floatingOpen: curSidebarState === 'floating',
+      });
       void refreshOverlayState();
       renderSidebarLists();
       syncActiveIndicatorsInPlace();
@@ -2996,7 +3005,16 @@
     hoveredSplitPaneTabId = null;
     hoveredSplitGutterId = null;
     syncShellOnTopDataset();
-    api?.notifySidebarHoverState?.({ splitHover: false, splitDragging: false, hoveredPaneTabId: null });
+    const curSidebarState =
+      els.arcWindow?.dataset?.sidebarState || (appState?.sidebarHidden ? 'hidden' : 'anchored');
+    api?.notifySidebarHoverState?.({
+      splitHover: false,
+      splitDragging: false,
+      hoveredPaneTabId: null,
+      sidebarHidden: Boolean(appState?.sidebarHidden),
+      sidebarState: curSidebarState,
+      floatingOpen: curSidebarState === 'floating',
+    });
     void refreshOverlayState();
     persistSplitStateToSpace(sp);
     renderSidebarLists();
@@ -3634,9 +3652,12 @@
 
   function pushSidebarHoverMeta() {
     if (!api || IS_LITTLE_ARC || typeof api.notifySidebarHoverState !== 'function') return;
+    const sidebarState =
+      els.arcWindow?.dataset?.sidebarState || (appState?.sidebarHidden ? 'hidden' : 'anchored');
     api.notifySidebarHoverState({
       sidebarHidden: Boolean(appState?.sidebarHidden),
-      sidebarState: els.arcWindow?.dataset?.sidebarState || 'anchored',
+      sidebarState,
+      floatingOpen: sidebarState === 'floating',
       sidebarClosing: els.arcWindow?.dataset?.sidebarClosing === 'true',
       sidebarAnimating: els.arcWindow?.dataset?.sidebarAnimating === 'true',
       sidebarWidth: Number(appState?.sidebarWidth) || 244,
@@ -7316,7 +7337,16 @@
     hoveredSplitPaneTabId = null;
     hoveredSplitGutterId = null;
     syncShellOnTopDataset();
-    api?.notifySidebarHoverState?.({ splitHover: false, splitDragging: false, hoveredPaneTabId: null });
+    const curSidebarState =
+      els.arcWindow?.dataset?.sidebarState || (appState?.sidebarHidden ? 'hidden' : 'anchored');
+    api?.notifySidebarHoverState?.({
+      splitHover: false,
+      splitDragging: false,
+      hoveredPaneTabId: null,
+      sidebarHidden: Boolean(appState?.sidebarHidden),
+      sidebarState: curSidebarState,
+      floatingOpen: curSidebarState === 'floating',
+    });
     appState.activeSpaceId = spaceId;
     clearTabSelection({ syncDom: false });
     applySpaceThemeVariables(targetSpace.theme);
@@ -7365,14 +7395,30 @@
       motionTier !== 'lite' &&
       supportsScopedVt
     ) {
-      const transition = els.sidebarScrollArea.startViewTransition(() => {
-        if (seq === spaceTransitionSeq) {
+      let renderedInVt = false;
+      try {
+        const transition = els.sidebarScrollArea.startViewTransition(() => {
+          renderedInVt = true;
+          if (seq === spaceTransitionSeq) {
+            renderSidebarLists();
+            applyDirectionalSlide();
+          }
+        });
+        transition?.updateCallbackDone?.catch?.(() => {
+          if (!renderedInVt && seq === spaceTransitionSeq) {
+            renderedInVt = true;
+            renderSidebarLists();
+          }
+        });
+        transition?.ready?.catch?.(() => {});
+        transition?.finished?.catch?.(() => {});
+      } catch (_err) {
+        if (!renderedInVt && seq === spaceTransitionSeq) {
+          renderedInVt = true;
           renderSidebarLists();
           applyDirectionalSlide();
         }
-      });
-      transition.ready.catch(() => {});
-      transition.finished?.catch?.(() => {});
+      }
     } else {
       renderSidebarLists();
       if (!IS_TEST_MODE && !document.hidden && !prefersReducedMotion()) {
@@ -10082,7 +10128,7 @@
 
   let floatingRevealSeq = 0;
 
-  async function enterFloatingSidebarCleanly(relX = null, relY = null) {
+  async function enterFloatingSidebarCleanly(relX = null, relY = null, { forceResync = false } = {}) {
     if (typeof relX === 'number' && Number.isFinite(relX)) {
       lastShellPointerX = relX;
       hasShellPointer = true;
@@ -10096,6 +10142,15 @@
       els.arcWindow?.dataset?.sidebarState === 'floating' &&
       els.arcWindow?.dataset?.sidebarClosing !== 'true'
     ) {
+      if (forceResync) {
+        clearTimeout(floatingHideTimer);
+        document.documentElement.dataset.shellOnTop = 'true';
+        pushSidebarHoverMeta();
+        if (isPaneAreaOccludedByOverlay() || wasPaneOccluded) {
+          await refreshOverlayState();
+        }
+        return true;
+      }
       return false;
     }
     clearTimeout(floatingHideTimer);
@@ -28475,7 +28530,7 @@
                 : hasShellPointer
                   ? lastShellPointerY
                   : 16;
-            await enterFloatingSidebarCleanly(relX, relY);
+            await enterFloatingSidebarCleanly(relX, relY, { forceResync: true });
             break;
           }
           case 'edge-hover-leave':

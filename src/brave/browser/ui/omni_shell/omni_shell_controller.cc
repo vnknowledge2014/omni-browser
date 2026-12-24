@@ -3469,6 +3469,8 @@ void OmniShellController::SyncViewport(const base::DictValue& layout_spec) {
     peek_url_.clear();
   }
 
+  const bool active_tab_changed =
+      tsm && tsm->GetActiveWebContents() != prev_active_wc;
   const bool layout_changed =
       !prev_has_explicit ||
       prev_stage_bounds != stage_bounds_ ||
@@ -3478,12 +3480,16 @@ void OmniShellController::SyncViewport(const base::DictValue& layout_spec) {
       prev_peek_visible != peek_visible_ ||
       prev_peek_bounds != peek_bounds_ ||
       secondary_changed ||
-      (tsm && tsm->GetActiveWebContents() != prev_active_wc);
+      active_tab_changed;
   if (layout_changed) {
     browser_view_->InvalidateLayout();
     browser_view_->DeprecatedLayoutImmediately();
   } else {
     UpdateZOrder();
+  }
+  if (active_tab_changed && browser_view_->GetWidget() &&
+      !browser_view_->GetWidget()->IsClosed()) {
+    browser_view_->GetWidget()->ReorderNativeViews();
   }
   const bool shell_modal_active =
       (overlay_active_ && (!peek_visible_ || command_above_peek_)) ||
@@ -3545,20 +3551,24 @@ void OmniShellController::SetOverlayActive(const base::DictValue& payload) {
 
 void OmniShellController::NotifySidebarHoverState(
     const base::DictValue& payload) {
-  sidebar_hidden_ = payload.FindBool("sidebarHidden").value_or(sidebar_hidden_);
+  const std::optional<bool> hidden_opt = payload.FindBool("sidebarHidden");
+  if (hidden_opt.has_value()) {
+    sidebar_hidden_ = *hidden_opt;
+  }
   const std::string* state = payload.FindString("sidebarState");
   const std::optional<bool> floating_flag = payload.FindBool("floatingOpen");
-  if (floating_flag.has_value()) {
-    floating_open_ = *floating_flag || (state && *state == "floating");
-  } else {
-    floating_open_ = state && *state == "floating";
+  if (floating_flag.has_value() || state != nullptr) {
+    floating_open_ =
+        floating_flag.value_or(false) || (state && *state == "floating");
+  } else if (hidden_opt.has_value() && !*hidden_opt) {
+    floating_open_ = false;
   }
   if (std::optional<int> width = payload.FindInt("sidebarWidth")) {
     const int clamped = std::clamp(*width, 210, 420);
     sidebar_width_ = clamped;
     auxiliary_sidebar_width_ = clamped;
   }
-  if (shell_mode_ != ShellMode::kMain &&
+  if (hidden_opt.has_value() && shell_mode_ != ShellMode::kMain &&
       shell_mode_ != ShellMode::kLittleArc) {
     auxiliary_sidebar_collapsed_ = sidebar_hidden_;
   }
