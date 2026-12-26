@@ -1421,6 +1421,31 @@
         return state ? state.spaceId : null;
       }
 
+      function resolveWorkspaceGlassMode(rawMode, primaryHex, secondaryHex) {
+        const hexLum = (hex) => {
+          const clean = String(hex || '#1d2238').replace('#', '');
+          const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+          const n = parseInt(full, 16);
+          const rgb = Number.isFinite(n)
+            ? [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+            : [0x1d, 0x22, 0x38];
+          const lin = (b) => {
+            const c = b / 255;
+            return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+          };
+          return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+        };
+        const lp = hexLum(primaryHex);
+        const ls = hexLum(secondaryHex);
+        const avgLum = (lp + ls) * 0.5;
+        const minLum = Math.min(lp, ls);
+        const baseMode = String(rawMode || 'dark').toLowerCase() === 'light' ? 'light' : 'dark';
+        if (baseMode === 'light') {
+          return avgLum >= 0.38 && minLum >= 0.22 ? 'light' : 'dark';
+        }
+        return avgLum >= 0.60 && minLum >= 0.45 ? 'light' : 'dark';
+      }
+
       function syncThemeVars(nextState) {
         const rootStyle = document.documentElement.style;
         const p = nextState.palette || {};
@@ -1436,9 +1461,14 @@
           activeSpace?.glassMode ||
           activeSpace?.theme?.glassMode ||
           p.glassMode ||
+          activeSpace?.theme?.mode ||
           'dark'
         ).toLowerCase();
-        arcWindow.dataset.glassMode = rawGlass === 'light' ? 'light' : 'dark';
+        arcWindow.dataset.glassMode = resolveWorkspaceGlassMode(
+          rawGlass,
+          p.primary || activeSpace?.theme?.primary,
+          p.secondary || activeSpace?.theme?.secondary
+        );
 
         const parsedW = Number(nextState.sidebarWidth);
         const w = Number.isFinite(parsedW) && parsedW > 0 ? Math.max(210, Math.min(420, Math.round(parsedW))) : 244;

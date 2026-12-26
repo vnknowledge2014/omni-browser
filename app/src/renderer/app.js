@@ -825,14 +825,29 @@
     return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`.toUpperCase();
   }
 
-  function resolveEffectiveGlassMode(mode, primaryHex, secondaryHex) {
-    if (mode === 'light') return 'light';
-    if (mode === 'dark') return 'dark';
-    if (mode === 'auto') {
-      return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  function resolveEffectiveGlassMode(
+    mode,
+    primaryHex,
+    secondaryHex,
+    { enforcePaletteContrast = false } = {}
+  ) {
+    const lp = relativeLuminance(hexToRgb01(primaryHex));
+    const ls = relativeLuminance(hexToRgb01(secondaryHex));
+    const avgLum = (lp + ls) * 0.5;
+    const minLum = Math.min(lp, ls);
+    let baseMode;
+    if (mode === 'light') baseMode = 'light';
+    else if (mode === 'dark') baseMode = 'dark';
+    else if (mode === 'auto') {
+      baseMode = window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    } else {
+      baseMode = avgLum > 0.38 ? 'light' : 'dark';
     }
-    const avgLum = (relativeLuminance(hexToRgb01(primaryHex)) + relativeLuminance(hexToRgb01(secondaryHex))) * 0.5;
-    return avgLum > 0.38 ? 'light' : 'dark';
+    if (!enforcePaletteContrast) return baseMode;
+    if (baseMode === 'light') {
+      return avgLum >= 0.38 && minLum >= 0.22 ? 'light' : 'dark';
+    }
+    return avgLum >= 0.60 && minLum >= 0.45 ? 'light' : 'dark';
   }
 
   function normalizeThemeIntensity(val) {
@@ -1061,7 +1076,9 @@
     const secondary = theme.secondary || '#1C223B';
     const accent = theme.accent || '#7D9CFF';
     const mode = theme.mode || 'dark';
-    const effectiveMode = resolveEffectiveGlassMode(mode, primary, secondary);
+    const effectiveMode = resolveEffectiveGlassMode(mode, primary, secondary, {
+      enforcePaletteContrast: true,
+    });
     const useDarkText = effectiveMode === 'light';
 
     const root = document.documentElement;
@@ -1083,9 +1100,9 @@
     }
 
     if (useDarkText) {
-      root.style.setProperty('--fg-primary', 'rgba(18, 22, 33, 0.94)');
-      root.style.setProperty('--fg-secondary', 'rgba(18, 22, 33, 0.74)');
-      root.style.setProperty('--fg-muted', 'rgba(18, 22, 33, 0.48)');
+      root.style.setProperty('--fg-primary', 'rgba(18, 22, 36, 0.88)');
+      root.style.setProperty('--fg-secondary', 'rgba(24, 29, 46, 0.72)');
+      root.style.setProperty('--fg-muted', 'rgba(28, 34, 52, 0.52)');
       root.style.setProperty('--surface-pill', 'rgba(18, 22, 33, 0.065)');
       root.style.setProperty('--surface-hover', 'rgba(18, 22, 33, 0.095)');
       root.style.setProperty('--surface-active', 'rgba(255, 255, 255, 0.78)');
@@ -1117,8 +1134,9 @@
       els.spaceGradientAngleSlider.value = String(angle);
     }
     if (els?.glassModeSegmented) {
+      const segMode = mode === 'auto' ? 'auto' : effectiveMode;
       els.glassModeSegmented.querySelectorAll('.seg-mode-btn').forEach((b) => {
-        b.classList.toggle('active', b.dataset.glassMode === mode);
+        b.classList.toggle('active', b.dataset.glassMode === segMode);
       });
     }
     if (els?.spaceTextureSegmented) {

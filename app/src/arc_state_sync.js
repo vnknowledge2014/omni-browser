@@ -43,6 +43,20 @@ function extendedSrgbToHex(colorObj, fallbackHex = '#2F3B69') {
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase()}`;
 }
 
+function hexRelativeLuminance(hex) {
+  const clean = String(hex || '#2F3B69').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = parseInt(full, 16);
+  const rgb = Number.isFinite(n)
+    ? [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+    : [0x2f, 0x3b, 0x69];
+  const lin = (byte) => {
+    const c = byte / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+}
+
 function parseArcWindowTheme(windowTheme, fallbackPreset) {
   const pc = windowTheme?.primaryColorPalette;
   if (!pc) {
@@ -54,13 +68,26 @@ function parseArcWindowTheme(windowTheme, fallbackPreset) {
   const primary = extendedSrgbToHex(pc.shaded || pc.midTone, '#2F3B69');
   const secondary = extendedSrgbToHex(pc.shadedDark || pc.shaded, '#1C223B');
   const accent = extendedSrgbToHex(pc.tintedLight || pc.midTone, '#7D9CFF');
-  const isLight =
-    windowTheme?.background?.single?._0?.contentOverBackgroundAppearance === 'light';
+  const lp = hexRelativeLuminance(primary);
+  const ls = hexRelativeLuminance(secondary);
+  const avgLum = (lp + ls) * 0.5;
+  const minLum = Math.min(lp, ls);
+  const contentAppearance =
+    windowTheme?.background?.single?._0?.contentOverBackgroundAppearance;
+  // Arc's contentOverBackgroundAppearance === 'light' means light/white text over a dark/vibrant bg.
+  let mode = 'dark';
+  if (contentAppearance === 'light') {
+    mode = 'dark';
+  } else if (contentAppearance === 'dark') {
+    mode = avgLum >= 0.38 && minLum >= 0.22 ? 'light' : 'dark';
+  } else {
+    mode = avgLum >= 0.38 && minLum >= 0.22 ? 'light' : 'dark';
+  }
   return {
     primary,
     secondary,
     accent,
-    mode: isLight ? 'light' : 'dark',
+    mode,
     intensity: 85,
   };
 }

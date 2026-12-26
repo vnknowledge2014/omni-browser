@@ -3974,9 +3974,10 @@ dialog::backdrop {
 
 /* Light Glass Space Mode (WCAG AA high-contrast dark foreground on pastel/daylight Spaces) */
 .arc-window[data-glass-mode="light"] {
-  --fg-primary: rgba(18, 22, 36, 0.96);
-  --fg-secondary: rgba(24, 29, 46, 0.76);
-  --fg-muted: rgba(28, 34, 52, 0.54);
+  color-scheme: light;
+  --fg-primary: rgba(18, 22, 36, 0.88);
+  --fg-secondary: rgba(24, 29, 46, 0.72);
+  --fg-muted: rgba(28, 34, 52, 0.52);
   --surface-pill: rgba(20, 26, 44, 0.08);
   --surface-hover: rgba(20, 26, 44, 0.115);
   --surface-active: rgba(255, 255, 255, 0.82);
@@ -4018,6 +4019,32 @@ dialog::backdrop {
   --dia-think-bg: color-mix(in srgb, var(--space-secondary) 92%, #f0f2f7);
   --dia-think-border: color-mix(in srgb, var(--space-accent) 28%, rgba(20, 26, 44, 0.14));
   --dia-think-text: var(--fg-muted);
+}
+
+/* Optical font-weight compensation for dark ink on light glass (macOS grayscale AA) */
+.arc-window[data-glass-mode="light"] :is(.tab-row, .folder-row, .new-tab-row) {
+  font-weight: 400;
+}
+
+.arc-window[data-glass-mode="light"] .tab-row.active {
+  font-weight: 480;
+}
+
+.arc-window[data-glass-mode="light"] .url-pill-main {
+  font-weight: 420;
+}
+
+.arc-window[data-glass-mode="light"] .space-title-heading {
+  font-weight: 560;
+}
+
+.arc-window[data-glass-mode="light"] .today-group-header {
+  font-weight: 510;
+}
+
+.arc-window[data-glass-mode="light"] .joined-split-segment:hover,
+.arc-window[data-glass-mode="light"] .joined-split-segment.focused-segment {
+  font-weight: 490;
 }
 
 /* Authentic Arc Sidebar Joined Split Tab Row ([ Tab A | Tab B ]) */
