@@ -753,6 +753,13 @@
             </svg>
             <span>Add</span>
           </button>
+          <button id="btn-split-bar-dock" class="pill-mini-btn" type="button" aria-pressed="false" title="Keep Split Bar always visible below panes (click to toggle Auto-Hide)">
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="2.8" width="12" height="10.4" rx="2"></rect>
+              <line x1="2" y1="10" x2="14" y2="10"></line>
+            </svg>
+            <span>Dock</span>
+          </button>
           <button id="btn-split-unsplit" class="pill-mini-btn split-unsplit-btn" type="button" title="Close Split View">
             <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
               <line x1="4.5" y1="4.5" x2="11.5" y2="11.5"></line>
@@ -1730,6 +1737,18 @@
           <span class="split-layout-desc">1 main left + stack right</span>
         </span>
       </button>
+      <button class="popover-action-btn split-layout-option" type="button" role="menuitemradio" aria-checked="false" data-split-preset="stack-master">
+        <svg class="split-layout-svg" viewBox="0 0 24 16" width="24" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="21" height="13" rx="2"></rect>
+          <line x1="9.5" y1="1.5" x2="9.5" y2="14.5"></line>
+          <line x1="1.5" y1="6" x2="9.5" y2="6"></line>
+          <line x1="1.5" y1="10.2" x2="9.5" y2="10.2"></line>
+        </svg>
+        <span class="split-layout-meta">
+          <span class="split-layout-name">Stack + Master</span>
+          <span class="split-layout-desc">Stack left + 1 main right</span>
+        </span>
+      </button>
       <button class="popover-action-btn split-layout-option" type="button" role="menuitemradio" aria-checked="false" data-split-preset="center-focus">
         <svg class="split-layout-svg" viewBox="0 0 24 16" width="24" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
           <rect x="1.5" y="1.5" width="21" height="13" rx="2"></rect>
@@ -1753,6 +1772,18 @@
         <span class="split-layout-meta">
           <span class="split-layout-name">Top Stage + Strip</span>
           <span class="split-layout-desc">Wide top + row below</span>
+        </span>
+      </button>
+      <button class="popover-action-btn split-layout-option" type="button" role="menuitemradio" aria-checked="false" data-split-preset="bottom-stage">
+        <svg class="split-layout-svg" viewBox="0 0 24 16" width="24" height="16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="21" height="13" rx="2"></rect>
+          <line x1="1.5" y1="6.5" x2="22.5" y2="6.5"></line>
+          <line x1="8.5" y1="1.5" x2="8.5" y2="6.5"></line>
+          <line x1="15.5" y1="1.5" x2="15.5" y2="6.5"></line>
+        </svg>
+        <span class="split-layout-meta">
+          <span class="split-layout-name">Top Strip + Bottom Stage</span>
+          <span class="split-layout-desc">Row above + wide bottom</span>
         </span>
       </button>
     </div>

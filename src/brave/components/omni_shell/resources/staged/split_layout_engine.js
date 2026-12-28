@@ -9,7 +9,16 @@
   const MIN_PANE_HEIGHT = 160;
   const SOFT_WARN_PANES = 8;
   const MAX_SPLIT_PANES = Infinity;
-  const LAYOUT_PRESETS = ['vsep', 'hsep', 'grid', 'master-stack', 'center-focus', 'top-stage'];
+  const LAYOUT_PRESETS = [
+    'vsep',
+    'hsep',
+    'grid',
+    'master-stack',
+    'stack-master',
+    'center-focus',
+    'top-stage',
+    'bottom-stage',
+  ];
 
   let splitSeq = 1;
   function nextSplitId() {
@@ -166,6 +175,17 @@
         'master-stack'
       );
     }
+    if (gridType === 'stack-master') {
+      if (leaves.length === 2) {
+        return makeSplit('vertical', leaves, [40, 60], 'stack-master');
+      }
+      return makeSplit(
+        'vertical',
+        [makeSplit('horizontal', leaves.slice(0, -1)), leaves[leaves.length - 1]],
+        [40, 60],
+        'stack-master'
+      );
+    }
     if (gridType === 'center-focus') {
       if (leaves.length === 2) {
         return makeSplit('vertical', leaves, [50, 50], 'center-focus');
@@ -187,6 +207,17 @@
         [leaves[0], makeSplit('vertical', leaves.slice(1))],
         [62, 38],
         'top-stage'
+      );
+    }
+    if (gridType === 'bottom-stage') {
+      if (leaves.length === 2) {
+        return makeSplit('horizontal', leaves, [42, 58], 'bottom-stage');
+      }
+      return makeSplit(
+        'horizontal',
+        [makeSplit('vertical', leaves.slice(0, -1)), leaves[leaves.length - 1]],
+        [42, 58],
+        'bottom-stage'
       );
     }
 

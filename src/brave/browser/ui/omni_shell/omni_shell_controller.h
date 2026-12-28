@@ -271,6 +271,7 @@ class OmniShellController : public OmniShellHost,
   std::vector<std::string> split_pane_tab_ids_;
   std::vector<gfx::Rect> split_gutter_rects_;
   bool split_chrome_hover_ = false;
+  bool split_bar_pinned_ = false;
   std::string split_chrome_zone_;
   std::string split_hovered_pane_tab_id_;
   std::string focused_split_tab_id_;

@@ -1538,6 +1538,7 @@
     btnSplitResetRatio: document.getElementById('btn-split-reset-ratio'),
     splitPinLabel: document.getElementById('split-pin-label'),
     btnSplitAdd: document.getElementById('btn-split-add'),
+    btnSplitBarDock: document.getElementById('btn-split-bar-dock'),
     btnSplitUnsplit: document.getElementById('btn-split-unsplit'),
     splitDropZones: document.getElementById('split-drop-zones'),
     studioSurface: document.getElementById('studio-surface'),
@@ -2501,16 +2502,31 @@
   }
 
   const VALID_SPLIT_LAYOUTS =
-    SplitEngine?.LAYOUT_PRESETS || ['vsep', 'hsep', 'grid', 'master-stack', 'center-focus', 'top-stage'];
+    SplitEngine?.LAYOUT_PRESETS || [
+      'vsep',
+      'hsep',
+      'grid',
+      'master-stack',
+      'stack-master',
+      'center-focus',
+      'top-stage',
+      'bottom-stage',
+    ];
   const SPLIT_LAYOUT_LABELS = {
     vsep: 'Columns',
     hsep: 'Rows',
     grid: 'Auto Grid',
     'master-stack': 'Master + Stack',
+    'stack-master': 'Stack + Master',
     'center-focus': 'Center Focus',
     'top-stage': 'Top Stage + Strip',
+    'bottom-stage': 'Top Strip + Bottom Stage',
   };
   let lastWarnedSplitPaneCount = 0;
+
+  function isSplitBarPinned() {
+    return Boolean(appState?.settings?.splitBarPinned) && splitTabIds.length >= 2;
+  }
 
   function normalizeSplitLayoutType(raw, fallback = 'grid') {
     return VALID_SPLIT_LAYOUTS.includes(raw) ? raw : fallback;
@@ -4185,7 +4201,10 @@
       lastRenderedSplitCount = splitTabIds.length;
       els.splitPaneBar.hidden = !hasSplitNow;
       if (hasSplitNow) {
-        els.splitPaneBar.classList.toggle('split-chrome-visible', splitChromeHoverActive && !hoveredSplitPaneTabId);
+        const pinnedBarNow = isSplitBarPinned();
+        els.splitPaneBar.classList.toggle('split-bar-pinned', pinnedBarNow);
+        els.btnSplitBarDock?.setAttribute('aria-pressed', String(Boolean(appState?.settings?.splitBarPinned)));
+        els.splitPaneBar.classList.toggle('split-chrome-visible', !pinnedBarNow && splitChromeHoverActive && !hoveredSplitPaneTabId);
         els.splitPaneBar.classList.toggle('rearrange-active', rearrangeSplitMode);
         els.splitPaneSummary.textContent = `${splitTabIds.length} Panes`;
         const inferredMode =
@@ -4202,7 +4221,13 @@
           els.btnSplitLayoutGrid.hidden = splitTabIds.length < 3;
           els.btnSplitLayoutGrid.setAttribute('aria-pressed', String(activeLayoutBtnMode === 'grid'));
         }
-        const isAdvancedPreset = ['master-stack', 'center-focus', 'top-stage'].includes(activeLayoutBtnMode);
+        const isAdvancedPreset = [
+          'master-stack',
+          'stack-master',
+          'center-focus',
+          'top-stage',
+          'bottom-stage',
+        ].includes(activeLayoutBtnMode);
         els.btnSplitLayoutMore?.setAttribute('aria-pressed', String(isAdvancedPreset));
         if (els.splitLayoutPopover) {
           els.splitLayoutPopover.querySelectorAll('.split-layout-option').forEach((opt) => {
@@ -4243,6 +4268,15 @@
           els.btnSplitResetRatio.textContent = splitTabIds.length === 2 ? '50:50' : 'Equal';
         }
       }
+    }
+
+    // Reserve 40px strip below native webviews BEFORE measuring stageTopRect when Split Bar is docked
+    const splitBarPinnedNow = isSplitBarPinned();
+    if (els.webStage) {
+      els.webStage.dataset.splitBarPinned = String(splitBarPinnedNow);
+    }
+    if (els.splitPaneBar) {
+      els.splitPaneBar.classList.toggle('split-bar-pinned', splitBarPinnedNow);
     }
 
     // Ensure slot DOM matches splitTabIds without unnecessary recreation
@@ -4449,6 +4483,7 @@
       gutters: windowGutters,
       focusTabId: focusActive ? focusedPaneTabId : null,
       activeSplitFocusTabId: splitTabIds.length >= 2 ? focusedPaneTabId : null,
+      splitBarPinned: splitBarPinnedNow,
       overlayOccluded: occludedNow,
       topPeekActive: topPeekNow,
       studioOccluded: studioNow,
@@ -8492,9 +8527,66 @@
     return true;
   }
 
+  function snapshotPreTidyOrderIfNeeded(sp) {
+    if (!sp || !Array.isArray(sp.today) || sp.today.length === 0) return;
+    if (!Array.isArray(sp.preTidyTodayOrder) || sp.preTidyTodayOrder.length === 0) {
+      sp.preTidyTodayOrder = sp.today.map((t) => t.id);
+    }
+  }
+
+  function restorePreTidyTodayOrder(sp, { clearIfAllUngrouped = true } = {}) {
+    if (
+      !sp ||
+      !Array.isArray(sp.today) ||
+      !Array.isArray(sp.preTidyTodayOrder) ||
+      sp.preTidyTodayOrder.length === 0
+    ) {
+      return false;
+    }
+    const orderMap = new Map(sp.preTidyTodayOrder.map((id, idx) => [id, idx]));
+    const anyStillGrouped = sp.today.some((t) => Boolean(String(t?.tidyGroup || '').trim()));
+    if (!anyStillGrouped) {
+      const ranked = sp.today.map((t, curIdx) => ({
+        t,
+        bucket: orderMap.has(t.id) ? 1 : 0,
+        rank: orderMap.has(t.id) ? orderMap.get(t.id) : curIdx,
+      }));
+      ranked.sort((a, b) => (a.bucket !== b.bucket ? a.bucket - b.bucket : a.rank - b.rank));
+      sp.today = ranked.map((x) => x.t);
+      if (clearIfAllUngrouped) {
+        delete sp.preTidyTodayOrder;
+      }
+      return true;
+    }
+    // Partial ungroup: restore relative pre-tidy order among currently ungrouped tabs only
+    const ungroupedSlots = [];
+    const ungroupedItems = [];
+    for (let i = 0; i < sp.today.length; i += 1) {
+      const t = sp.today[i];
+      if (!String(t?.tidyGroup || '').trim()) {
+        ungroupedSlots.push(i);
+        ungroupedItems.push({
+          t,
+          bucket: orderMap.has(t.id) ? 1 : 0,
+          rank: orderMap.has(t.id) ? orderMap.get(t.id) : i,
+        });
+      }
+    }
+    if (ungroupedItems.length > 1) {
+      ungroupedItems.sort((a, b) => (a.bucket !== b.bucket ? a.bucket - b.bucket : a.rank - b.rank));
+      for (let i = 0; i < ungroupedSlots.length; i += 1) {
+        sp.today[ungroupedSlots[i]] = ungroupedItems[i].t;
+      }
+    }
+    return true;
+  }
+
   function createTodayGroupFromTabs(tabIds, preferredName = '', color = 'neutral', { inlineRename = false } = {}) {
     const sp = getActiveSpace();
     if (!sp || !Array.isArray(tabIds) || tabIds.length === 0) return '';
+    if ((sp.today || []).every((t) => !String(t?.tidyGroup || '').trim())) {
+      snapshotPreTidyOrderIfNeeded(sp);
+    }
     const existing = new Set(getExistingTodayGroupNames(sp));
     let groupName = String(preferredName || '').trim().slice(0, 36);
     if (!groupName) {
@@ -8562,6 +8654,7 @@
       }
     }
     if (changed > 0) {
+      restorePreTidyTodayOrder(sp);
       renderSidebarLists();
       scheduleSave();
       flushPendingSave();
@@ -25400,6 +25493,10 @@
           }
         }
 
+        if (groupTabs && !shouldUngroup) {
+          snapshotPreTidyOrderIfNeeded(sp);
+        }
+
         let i = 0;
         for (const t of tabs) {
           i += 1;
@@ -25423,8 +25520,15 @@
           }
         }
 
-        if (shouldUngroup && sp.collapsedTidyGroups) {
-          sp.collapsedTidyGroups = {};
+        let restoredPreTidy = false;
+        if (shouldUngroup) {
+          if (sp.collapsedTidyGroups) {
+            sp.collapsedTidyGroups = {};
+          }
+          if (sp.todayGroupMeta && typeof sp.todayGroupMeta === 'object') {
+            sp.todayGroupMeta = {};
+          }
+          restoredPreTidy = restorePreTidyTodayOrder(sp);
         }
 
         if (groupTabs && !shouldUngroup) {
@@ -25448,7 +25552,7 @@
         scheduleSave();
         showToast(
           shouldUngroup
-            ? 'Ungrouped Today Tabs'
+            ? (restoredPreTidy ? 'Ungrouped Today Tabs (Restored Original Order)' : 'Ungrouped Today Tabs')
             : groupTabs
               ? (aiGroupsList ? 'AI Tidied & Grouped Today Tabs' : 'Tidied & Grouped Today Tabs')
               : (aiTitlesMap ? 'AI Tidied Today Tab Titles' : 'Tidied Today Tab Titles')
@@ -26545,7 +26649,7 @@
         } else {
           pop.style.position = 'fixed';
           pop.style.left = `${Math.min(window.innerWidth - 260, Math.max(8, x))}px`;
-          pop.style.top = `${Math.max(8, y - 286)}px`;
+          pop.style.top = `${Math.max(8, y - 368)}px`;
         }
         await refreshOverlayState();
         try {
@@ -26615,11 +26719,24 @@
       }
       openCommandBar('split');
     });
+    els.btnSplitBarDock?.addEventListener('click', () => {
+      appState.settings = appState.settings || {};
+      const next = !Boolean(appState.settings.splitBarPinned);
+      appState.settings.splitBarPinned = next;
+      splitChromeHoverActive = false;
+      hoveredSplitPaneTabId = null;
+      syncShellOnTopDataset();
+      api?.notifySidebarHoverState?.({ splitHover: false, hoveredPaneTabId: null });
+      syncNativeViewportNow();
+      void refreshOverlayState();
+      scheduleSave();
+      showToast(next ? 'Split Bar pinned below panes' : 'Split Bar set to auto-hide');
+    });
     els.btnSplitUnsplit?.addEventListener('click', () => unsplitActiveGroup());
 
     if (els.splitPaneBar) {
       els.splitPaneBar.addEventListener('pointerenter', () => {
-        if (splitTabIds.length < 2) return;
+        if (splitTabIds.length < 2 || isSplitBarPinned()) return;
         hoveredSplitPaneTabId = null;
         splitChromeHoverActive = true;
         els.splitPaneBar.classList.add('split-chrome-visible');
@@ -26631,6 +26748,7 @@
         api?.notifySidebarHoverState?.({ splitHover: true, hoveredPaneTabId: null });
       });
       els.splitPaneBar.addEventListener('pointerleave', () => {
+        if (isSplitBarPinned()) return;
         splitChromeHoverActive = false;
         els.splitPaneBar.classList.remove('split-chrome-visible');
         els.splitGutterHandle?.classList.remove('seam-hovered');

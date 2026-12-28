@@ -1336,6 +1336,7 @@ void OmniShellController::Shutdown() {
   split_pane_tab_ids_.clear();
   split_gutter_rects_.clear();
   split_chrome_hover_ = false;
+  split_bar_pinned_ = false;
   split_chrome_zone_.clear();
   split_hovered_pane_tab_id_.clear();
   split_dragging_ = false;
@@ -2076,13 +2077,16 @@ bool OmniShellController::IsPointInSplitChromeZone(
   for (const gfx::Rect& pr : split_pane_rects_) {
     union_rect.Union(pr);
   }
-  if (!union_rect.IsEmpty()) {
+  if (!split_bar_pinned_ && !union_rect.IsEmpty()) {
     const int center_x = union_rect.x() + union_rect.width() / 2;
-    const int half_w = std::min(union_rect.width() / 2, sticky ? 260 : 150);
-    const int dock_top = union_rect.bottom() - (sticky ? 54 : 14);
+    const int half_w = std::min(union_rect.width() / 2, 380);
+    const int dock_top = union_rect.bottom() - (sticky ? 58 : 16);
     const int dock_bottom = union_rect.bottom() + 10;
-    if (pt.y() >= dock_top && pt.y() <= dock_bottom &&
-        std::abs(pt.x() - center_x) <= half_w) {
+    const bool in_horiz =
+        sticky ? (std::abs(pt.x() - center_x) <= half_w)
+               : (pt.x() >= union_rect.x() + 12 &&
+                  pt.x() <= union_rect.right() - 12);
+    if (in_horiz && pt.y() >= dock_top && pt.y() <= dock_bottom) {
       if (out_zone) *out_zone = "dock";
       return true;
     }
@@ -3602,12 +3606,18 @@ void OmniShellController::SyncViewport(const base::DictValue& layout_spec) {
     }
   } else {
     split_chrome_hover_ = false;
+    split_bar_pinned_ = false;
     split_chrome_zone_.clear();
     split_hovered_pane_tab_id_.clear();
     split_hover_outside_ticks_ = 0;
     focused_split_tab_id_.clear();
   }
   if (active_panes.size() >= 2) {
+    split_bar_pinned_ =
+        layout_spec.FindBool("splitBarPinned").value_or(split_bar_pinned_);
+    if (split_bar_pinned_ && split_chrome_hover_ && split_chrome_zone_ == "dock") {
+      ClearSplitChromeHover(true);
+    }
     auto contains_pane = [&](const std::string& id) {
       if (id.empty()) return false;
       for (const ParsedPaneReq& pr : active_panes) {

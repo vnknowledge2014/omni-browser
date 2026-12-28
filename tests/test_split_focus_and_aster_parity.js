@@ -185,4 +185,120 @@ test('VaultEngine Contact CRUD encrypts PII at rest with AES-256-GCM and manages
   }
 });
 
+test('Symmetrical Split Presets (bottom-stage & stack-master) compute exact pane geometry', () => {
+  const SplitEngine = require(path.join(ROOT, 'app/src/split_layout_engine.js'));
+  assert.ok(SplitEngine.LAYOUT_PRESETS.includes('bottom-stage'));
+  assert.ok(SplitEngine.LAYOUT_PRESETS.includes('stack-master'));
+
+  const bsTree = SplitEngine.buildLayoutTree(['a', 'b', 'c'], 'bottom-stage');
+  assert.equal(SplitEngine.inferGridType(bsTree), 'bottom-stage');
+  const bsRects = SplitEngine.computeLayoutRects(bsTree, { x: 0, y: 0, width: 1200, height: 800 }, 6);
+  const bMap = new Map(bsRects.panes.map((p) => [p.tabId, p]));
+  assert.equal(bsRects.panes.length, 3);
+  assert.ok(bMap.get('a').y === bMap.get('b').y, 'a and b must sit side-by-side on top row');
+  assert.ok(bMap.get('c').y > bMap.get('a').y, 'c must sit below top row');
+  assert.ok(bMap.get('c').width > bMap.get('a').width + bMap.get('b').width, 'c must span full width at bottom');
+
+  const smTree = SplitEngine.buildLayoutTree(['a', 'b', 'c'], 'stack-master');
+  assert.equal(SplitEngine.inferGridType(smTree), 'stack-master');
+  const smRects = SplitEngine.computeLayoutRects(smTree, { x: 0, y: 0, width: 1200, height: 800 }, 6);
+  const sMap = new Map(smRects.panes.map((p) => [p.tabId, p]));
+  assert.equal(smRects.panes.length, 3);
+  assert.ok(sMap.get('a').x === sMap.get('b').x, 'a and b must stack vertically on left');
+  assert.ok(sMap.get('c').x > sMap.get('a').x, 'c must sit on the right master column');
+  assert.ok(sMap.get('c').height > sMap.get('a').height + sMap.get('b').height, 'c must span full height');
+
+  assert.match(indexHtml, /data-split-preset="bottom-stage"/);
+  assert.match(indexHtml, /data-split-preset="stack-master"/);
+  assert.match(indexHtml, /id="btn-split-bar-dock"/);
+  assert.match(stylesCss, /\.arc-web-stage\[data-split-bar-pinned="true"\]/);
+  assert.match(stylesCss, /\.split-pane-bar\.split-bar-pinned/);
+});
+
+test('C++ Split Dock expands full bottom edge reveal, widens sticky zone to 380, and honors split_bar_pinned_', () => {
+  assert.match(controllerH, /bool split_bar_pinned_ = false;/);
+  assert.match(controllerCc, /if \(!split_bar_pinned_ && !union_rect\.IsEmpty\(\)\)/);
+  assert.match(controllerCc, /const int half_w = std::min\(union_rect\.width\(\) \/ 2, 380\);/);
+  assert.match(controllerCc, /pt\.x\(\) >= union_rect\.x\(\) \+ 12 &&\s*pt\.x\(\) <= union_rect\.right\(\) - 12/);
+  assert.match(controllerCc, /layout_spec\.FindBool\("splitBarPinned"\)/);
+  const clearFn = controllerCc.slice(
+    controllerCc.indexOf('void OmniShellController::ClearSplitChromeHover'),
+    controllerCc.indexOf('void OmniShellController::StartOrStopShellOverlayWatchdog')
+  );
+  assert.doesNotMatch(clearFn, /split_bar_pinned_ = false;/);
+  const ensureFn = controllerCc.slice(
+    controllerCc.indexOf('base::DictValue OmniShellController::EnsureWebPaneInteractive'),
+    controllerCc.indexOf('void OmniShellController::NotifySidebarHoverState')
+  );
+  assert.doesNotMatch(ensureFn, /split_bar_pinned_ = false;/);
+});
+
+test('Tidy Group -> Un-tidy / Ungroup restores exact pre-tidy tab order (including newly opened tabs)', () => {
+  const vm = require('node:vm');
+  const start = appJs.indexOf('function snapshotPreTidyOrderIfNeeded(');
+  const end = appJs.indexOf('function createTodayGroupFromTabs(');
+  assert.ok(start > 0 && end > start, 'Missing pre-tidy order helpers in app.js');
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(appJs.slice(start, end), ctx);
+
+  // Full tidy + new tab opened after tidy + full un-tidy
+  const sp = {
+    today: [
+      { id: 't1', title: 'Alpha' },
+      { id: 't2', title: 'Beta' },
+      { id: 't3', title: 'Gamma' },
+      { id: 't4', title: 'Delta' },
+    ],
+  };
+  ctx.snapshotPreTidyOrderIfNeeded(sp);
+  // Simulate tidy grouping reordering
+  sp.today[0].tidyGroup = 'Docs';
+  sp.today[1].tidyGroup = 'Code';
+  sp.today[2].tidyGroup = 'Docs';
+  sp.today[3].tidyGroup = 'Code';
+  sp.today = [sp.today[1], sp.today[3], sp.today[0], sp.today[2]];
+  // Incremental tidy must NOT overwrite original snapshot
+  ctx.snapshotPreTidyOrderIfNeeded(sp);
+  // New tab opened after tidy (unshifted to top)
+  sp.today.unshift({ id: 't_new', title: 'Newest' });
+  // Ungroup all
+  for (const t of sp.today) delete t.tidyGroup;
+  assert.equal(ctx.restorePreTidyTodayOrder(sp), true);
+  assert.deepEqual(sp.today.map((t) => t.id), ['t_new', 't1', 't2', 't3', 't4']);
+  assert.equal(sp.preTidyTodayOrder, undefined);
+
+  // Partial ungroup keeps remaining group intact while restoring relative order of ungrouped tabs
+  const sp2 = {
+    today: [
+      { id: 'a' },
+      { id: 'b' },
+      { id: 'c' },
+      { id: 'd' },
+    ],
+  };
+  ctx.snapshotPreTidyOrderIfNeeded(sp2);
+  sp2.today = [
+    { id: 'c', tidyGroup: 'G1' },
+    { id: 'a', tidyGroup: 'G1' },
+    { id: 'd', tidyGroup: 'G2' },
+    { id: 'b', tidyGroup: 'G2' },
+  ];
+  // Ungroup G1 only
+  sp2.today[0] = { id: 'c' };
+  sp2.today[1] = { id: 'a' };
+  ctx.restorePreTidyTodayOrder(sp2);
+  assert.deepEqual(sp2.today.map((t) => t.id), ['a', 'c', 'd', 'b']);
+  assert.ok(Array.isArray(sp2.preTidyTodayOrder), 'preTidyTodayOrder must stay until last group ungroups');
+  // Now ungroup G2
+  sp2.today[2] = { id: 'd' };
+  sp2.today[3] = { id: 'b' };
+  ctx.restorePreTidyTodayOrder(sp2);
+  assert.deepEqual(sp2.today.map((t) => t.id), ['a', 'b', 'c', 'd']);
+  assert.equal(sp2.preTidyTodayOrder, undefined);
+
+  assert.match(appJs, /snapshotPreTidyOrderIfNeeded\(sp\);/);
+  assert.match(appJs, /restoredPreTidy = restorePreTidyTodayOrder\(sp\);/);
+});
+
 console.log(`\nSUMMARY: ${passed} passed, 0 failed.`);

@@ -2060,6 +2060,14 @@ body:has(#space-menu-popover:popover-open) .space-header-actions {
   padding: 0;
 }
 
+.arc-web-stage[data-split-bar-pinned="true"] {
+  padding-bottom: calc(var(--frame-inset) + 40px);
+}
+
+.arc-window[data-fullscreen="true"] .arc-web-stage[data-split-bar-pinned="true"] {
+  padding-bottom: 40px;
+}
+
 /* When Sidebar is collapsed/floating, all 4 sides show the 8px Space picture frame */
 .arc-window[data-sidebar-state="hidden"] .arc-web-stage,
 .arc-window[data-sidebar-state="floating"] .arc-web-stage {
@@ -2260,6 +2268,13 @@ body:has(#space-menu-popover:popover-open) .space-header-actions {
   color: rgba(255, 255, 255, 0.68);
   padding-right: 4px;
   border-right: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.split-pane-bar.split-bar-pinned {
+  bottom: 4px;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
 }
 
 .split-pane-bar:is(.split-chrome-visible, .split-just-opened, .rearrange-active, :hover, :focus-within),
