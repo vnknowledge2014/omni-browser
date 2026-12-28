@@ -3836,13 +3836,13 @@ void OmniShellHandler::HandleSyncMethod(int request_id,
     return;
   }
   if (channel == "arc:ensure-web-pane-interactive") {
-    if (host) {
-      base::DictValue d;
-      d.Set("active", false);
-      host->SetOverlayActive(d);
-    }
     base::DictValue res;
-    res.Set("ok", true);
+    if (host) {
+      base::DictValue empty;
+      res = host->EnsureWebPaneInteractive(dict ? *dict : empty);
+    } else {
+      res.Set("ok", false);
+    }
     ResolvePromise(request_id, base::Value(std::move(res)));
     return;
   }
@@ -4045,6 +4045,47 @@ void OmniShellHandler::HandleSyncMethod(int request_id,
   if (channel == "arc:crop-and-copy-capture") {
     HandleCropAndCopyCapture(request_id,
                              dict ? dict->Clone() : base::DictValue());
+    return;
+  }
+  if (channel == "arc:capture-full-page") {
+    std::string tid = payload.is_string()
+                          ? payload.GetString()
+                          : (dict && dict->FindString("tabId")
+                                 ? *dict->FindString("tabId")
+                                 : "");
+    if (!host) {
+      base::DictValue res;
+      res.Set("ok", false);
+      ResolvePromise(request_id, base::Value(std::move(res)));
+      return;
+    }
+    host->CaptureFullPageSnapshotAsync(
+        tid, base::BindOnce(
+                 [](base::WeakPtr<OmniShellHandler> self, int req_id,
+                    base::DictValue res) {
+                   if (self) {
+                     self->ResolvePromise(req_id, base::Value(std::move(res)));
+                   }
+                 },
+                 weak_factory_.GetWeakPtr(), request_id));
+    return;
+  }
+  if (channel == "arc:start-element-capture") {
+    std::string tid = payload.is_string()
+                          ? payload.GetString()
+                          : (dict && dict->FindString("tabId")
+                                 ? *dict->FindString("tabId")
+                                 : "");
+    if (host) {
+      host->StartElementCapturePicker(tid);
+    }
+    base::DictValue res;
+    res.Set("ok", host != nullptr);
+    ResolvePromise(request_id, base::Value(std::move(res)));
+    return;
+  }
+  if (channel == "arc:save-capture-png") {
+    HandleSaveCapturePng(request_id, dict ? dict->Clone() : base::DictValue());
     return;
   }
   if (channel == "arc:fetch-link-preview") {
@@ -5380,6 +5421,51 @@ void OmniShellHandler::HandleSyncMethod(int request_id,
   if (channel == "arc:vault-fill-active-tab") {
     HandleVaultFillActiveTab(request_id,
                              dict ? dict->Clone() : base::DictValue());
+    return;
+  }
+  if (channel == "arc:vault-list-contacts") {
+    store->ListVaultContactsAsync(base::BindOnce(
+        [](base::WeakPtr<OmniShellHandler> self, int req_id,
+           base::DictValue res) {
+          if (self) self->ResolvePromise(req_id, base::Value(std::move(res)));
+        },
+        weak_factory_.GetWeakPtr(), request_id));
+    return;
+  }
+  if (channel == "arc:vault-save-contact") {
+    store->SaveVaultContactAsync(
+        dict ? dict->Clone() : base::DictValue(),
+        base::BindOnce(
+            [](base::WeakPtr<OmniShellHandler> self, int req_id,
+               base::DictValue res) {
+              if (self) {
+                self->ResolvePromise(req_id, base::Value(std::move(res)));
+              }
+            },
+            weak_factory_.GetWeakPtr(), request_id));
+    return;
+  }
+  if (channel == "arc:vault-delete-contact") {
+    std::string cid = payload.is_string()
+                          ? payload.GetString()
+                          : (dict && dict->FindString("id")
+                                 ? *dict->FindString("id")
+                                 : "");
+    store->DeleteVaultContactAsync(
+        cid, base::BindOnce(
+                 [](base::WeakPtr<OmniShellHandler> self, int req_id, bool ok) {
+                   if (self) {
+                     base::DictValue res;
+                     res.Set("ok", ok);
+                     self->ResolvePromise(req_id, base::Value(std::move(res)));
+                   }
+                 },
+                 weak_factory_.GetWeakPtr(), request_id));
+    return;
+  }
+  if (channel == "arc:vault-fill-contact-active-tab") {
+    HandleVaultFillContactActiveTab(request_id,
+                                    dict ? dict->Clone() : base::DictValue());
     return;
   }
   if (channel == "arc:spaces-toggle-lock") {
@@ -8186,6 +8272,217 @@ void OmniShellHandler::HandleCropAndCopyCapture(int request_id,
   res.Set("width", cropped.width());
   res.Set("height", cropped.height());
   ResolvePromise(request_id, base::Value(std::move(res)));
+}
+
+void OmniShellHandler::HandleSaveCapturePng(int request_id,
+                                            base::DictValue payload) {
+  const std::string* data_url = payload.FindString("dataUrl");
+  if (!data_url || !base::StartsWith(*data_url, "data:image/png;base64,")) {
+    base::DictValue fail;
+    fail.Set("ok", false);
+    fail.Set("error", "Invalid PNG payload");
+    ResolvePromise(request_id, base::Value(std::move(fail)));
+    return;
+  }
+  std::string raw_host =
+      payload.FindString("host") ? *payload.FindString("host") : "page";
+  std::string safe_host;
+  for (char c : raw_host) {
+    if (std::isalnum(static_cast<unsigned char>(c)) || c == '-') {
+      safe_host.push_back(static_cast<char>(std::tolower(c)));
+    } else if (c == '.' && !safe_host.empty() && safe_host.back() != '-') {
+      safe_host.push_back('-');
+    }
+    if (safe_host.size() >= 36) break;
+  }
+  if (safe_host.empty()) safe_host = "page";
+  std::string encoded = data_url->substr(22);
+
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(
+          [](std::string b64, std::string host_slug) {
+            base::DictValue out;
+            out.Set("ok", false);
+            std::optional<std::vector<uint8_t>> bytes = base::Base64Decode(b64);
+            if (!bytes || bytes->empty()) {
+              out.Set("error", "Base64 decode failed");
+              return out;
+            }
+            base::FilePath dir;
+            if (!base::PathService::Get(chrome::DIR_DEFAULT_DOWNLOADS, &dir)) {
+              base::PathService::Get(base::DIR_HOME, &dir);
+              dir = dir.AppendASCII("Downloads");
+            }
+            base::CreateDirectory(dir);
+            base::Time::Exploded ex;
+            base::Time::Now().LocalExplode(&ex);
+            std::string filename = base::StringPrintf(
+                "omni-capture-%s-%04d%02d%02d-%02d%02d%02d.png",
+                host_slug.c_str(), ex.year, ex.month, ex.day_of_month, ex.hour,
+                ex.minute, ex.second);
+            base::FilePath full_path = dir.AppendASCII(filename);
+            if (!base::WriteFile(full_path, *bytes)) {
+              out.Set("error", "Failed to write PNG file");
+              return out;
+            }
+            out.Set("ok", true);
+            out.Set("path", full_path.AsUTF8Unsafe());
+            out.Set("filename", filename);
+            return out;
+          },
+          std::move(encoded), std::move(safe_host)),
+      base::BindOnce(
+          [](base::WeakPtr<OmniShellHandler> self, int req_id,
+             base::DictValue res) {
+            if (self) self->ResolvePromise(req_id, base::Value(std::move(res)));
+          },
+          weak_factory_.GetWeakPtr(), request_id));
+}
+
+void OmniShellHandler::HandleVaultFillContactActiveTab(
+    int request_id,
+    base::DictValue payload) {
+  if (!profile_ || profile_->IsOffTheRecord() || profile_->IsTor()) {
+    base::DictValue fail;
+    fail.Set("ok", false);
+    fail.Set("error",
+             "Contact autofill is disabled in Private and Tor windows");
+    ResolvePromise(request_id, base::Value(std::move(fail)));
+    return;
+  }
+  OmniShellHost* host = FindHost();
+  std::string tid =
+      payload.FindString("tabId") ? *payload.FindString("tabId") : "";
+  std::string contact_id =
+      payload.FindString("contactId")
+          ? *payload.FindString("contactId")
+          : (payload.FindString("id") ? *payload.FindString("id") : "");
+  content::WebContents* wc =
+      host ? (tid.empty() ? host->GetActiveWebContents()
+                          : host->GetWebContentsForOmniTabId(tid))
+           : nullptr;
+  if (!wc || !wc->GetPrimaryMainFrame() ||
+      !wc->GetPrimaryMainFrame()->IsRenderFrameLive() || contact_id.empty()) {
+    base::DictValue fail;
+    fail.Set("ok", false);
+    fail.Set("error", "No active webpage or contact profile");
+    ResolvePromise(request_id, base::Value(std::move(fail)));
+    return;
+  }
+  if (Profile* tab_prof = Profile::FromBrowserContext(wc->GetBrowserContext());
+      tab_prof && (tab_prof->IsOffTheRecord() || tab_prof->IsTor())) {
+    base::DictValue fail;
+    fail.Set("ok", false);
+    fail.Set("error",
+             "Contact autofill is disabled in Private and Tor windows");
+    ResolvePromise(request_id, base::Value(std::move(fail)));
+    return;
+  }
+  OmniStateStore::GetInstance()->ListVaultContactsAsync(base::BindOnce(
+      [](base::WeakPtr<OmniShellHandler> self, int req_id,
+         base::WeakPtr<content::WebContents> wc_ref, std::string cid,
+         base::DictValue res) {
+        if (!self) return;
+        if (!wc_ref || !wc_ref->GetPrimaryMainFrame() ||
+            !wc_ref->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+          base::DictValue fail;
+          fail.Set("ok", false);
+          fail.Set("error", "Tab closed before autofill");
+          self->ResolvePromise(req_id, base::Value(std::move(fail)));
+          return;
+        }
+        const base::ListValue* list = res.FindList("contacts");
+        const base::DictValue* match = nullptr;
+        if (list) {
+          for (const base::Value& v : *list) {
+            const base::DictValue* d = v.GetIfDict();
+            if (d && d->FindString("id") && *d->FindString("id") == cid) {
+              match = d;
+              break;
+            }
+          }
+        }
+        if (!match) {
+          base::DictValue fail;
+          fail.Set("ok", false);
+          fail.Set("error", "Contact profile not found");
+          self->ResolvePromise(req_id, base::Value(std::move(fail)));
+          return;
+        }
+        std::string contact_json;
+        base::JSONWriter::Write(*match, &contact_json);
+        std::string js = base::StringPrintf(
+            "(() => {"
+            "  const c = %s;"
+            "  const setVal = (el, val) => {"
+            "    if (!el || !val) return false;"
+            "    const tag = (el.tagName || '').toUpperCase();"
+            "    if (tag === 'SELECT') {"
+            "      const needle = String(val).trim().toLowerCase();"
+            "      const opt = Array.from(el.options).find((o) => o.value.toLowerCase() === needle || o.text.trim().toLowerCase() === needle || o.text.trim().toLowerCase().includes(needle));"
+            "      if (!opt) return false;"
+            "      el.value = opt.value;"
+            "      el.dispatchEvent(new Event('input', { bubbles: true }));"
+            "      el.dispatchEvent(new Event('change', { bubbles: true }));"
+            "      return true;"
+            "    }"
+            "    const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;"
+            "    const desc = Object.getOwnPropertyDescriptor(proto, 'value');"
+            "    if (desc && desc.set) desc.set.call(el, String(val)); else el.value = String(val);"
+            "    el.dispatchEvent(new Event('input', { bubbles: true }));"
+            "    el.dispatchEvent(new Event('change', { bubbles: true }));"
+            "    return true;"
+            "  };"
+            "  const isVisible = (el) => {"
+            "    if (!el || el.disabled || el.readOnly) return false;"
+            "    const st = getComputedStyle(el);"
+            "    if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') === 0) return false;"
+            "    return el.offsetParent !== null || st.position === 'fixed';"
+            "  };"
+            "  let filled = 0;"
+            "  for (const el of document.querySelectorAll('input, textarea, select')) {"
+            "    if (!isVisible(el)) continue;"
+            "    const tag = (el.tagName || '').toUpperCase();"
+            "    const type = String(el.type || 'text').toLowerCase();"
+            "    if (tag === 'INPUT' && ['password', 'hidden', 'checkbox', 'radio', 'file', 'submit', 'button'].includes(type)) continue;"
+            "    const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();"
+            "    if (ac.includes('cc-') || ac.includes('one-time')) continue;"
+            "    const labelTxt = el.id ? (document.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]')?.textContent || '') : '';"
+            "    const hint = (String(el.name || '') + ' ' + String(el.id || '') + ' ' + String(el.placeholder || '') + ' ' + String(el.getAttribute('aria-label') || '') + ' ' + labelTxt).toLowerCase();"
+            "    let v = '';"
+            "    if (ac.includes('given-name') || /\\b(first[_ -]?name|fname|given[_ -]?name)\\b/.test(hint)) v = c.firstName || c.fullName;"
+            "    else if (ac.includes('family-name') || /\\b(last[_ -]?name|lname|family[_ -]?name|surname)\\b/.test(hint)) v = c.lastName;"
+            "    else if (ac === 'name' || /\\b(full[_ -]?name|your[_ -]?name|recipient|contact[_ -]?name)\\b/.test(hint)) v = c.fullName;"
+            "    else if (ac.includes('email') || type === 'email' || /\\be-?mail\\b/.test(hint)) v = c.email;"
+            "    else if (ac.includes('tel') || type === 'tel' || /\\b(phone|mobile|telephone|tel)\\b/.test(hint)) v = c.phone;"
+            "    else if (ac.includes('organization') || /\\b(company|organization|org)\\b/.test(hint)) v = c.organization;"
+            "    else if (ac.includes('street-address') || ac.includes('address-line1') || /\\b(street|address[_ -]?line[_ -]?1|shipping[_ -]?address|address)\\b/.test(hint)) v = c.street;"
+            "    else if (ac.includes('address-level2') || /\\b(city|town)\\b/.test(hint)) v = c.city;"
+            "    else if (ac.includes('address-level1') || /\\b(state|province|region)\\b/.test(hint)) v = c.state;"
+            "    else if (ac.includes('postal-code') || /\\b(postal|zip[_ -]?code|postcode|zip)\\b/.test(hint)) v = c.postalCode;"
+            "    else if (ac.includes('country') || /\\bcountry\\b/.test(hint)) v = c.country;"
+            "    if (v && setVal(el, v)) filled += 1;"
+            "  }"
+            "  return filled;"
+            "})();",
+            contact_json.c_str());
+        wc_ref->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+            base::UTF8ToUTF16(js),
+            base::BindOnce(
+                [](base::WeakPtr<OmniShellHandler> inner, int r_id,
+                   base::Value val) {
+                  if (!inner) return;
+                  int cnt = val.is_int() ? val.GetInt() : 0;
+                  base::DictValue out;
+                  out.Set("ok", true);
+                  out.Set("filledCount", cnt);
+                  inner->ResolvePromise(r_id, base::Value(std::move(out)));
+                },
+                self, req_id),
+            content::ISOLATED_WORLD_ID_CONTENT_END + 2);
+      },
+      weak_factory_.GetWeakPtr(), request_id, wc->GetWeakPtr(), contact_id));
 }
 
 void OmniShellHandler::HandleFetchLinkPreview(int request_id,

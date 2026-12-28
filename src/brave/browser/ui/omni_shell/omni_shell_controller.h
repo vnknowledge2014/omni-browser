@@ -111,6 +111,8 @@ class OmniShellController : public OmniShellHost,
   bool IsMainWorkspaceHost() const override;
   void SyncViewport(const base::DictValue& layout_spec) override;
   void SetOverlayActive(const base::DictValue& payload) override;
+  base::DictValue EnsureWebPaneInteractive(
+      const base::DictValue& payload) override;
   void NotifySidebarHoverState(const base::DictValue& payload) override;
   base::DictValue GetLayerHitTestState() const override;
 
@@ -145,6 +147,12 @@ class OmniShellController : public OmniShellHost,
   void CapturePageSnapshotAsync(
       const std::string& tab_id,
       base::OnceCallback<void(base::DictValue)> callback) override;
+  void CaptureFullPageSnapshotAsync(
+      const std::string& tab_id,
+      base::OnceCallback<void(base::DictValue)> callback) override;
+  void StartElementCapturePicker(const std::string& tab_id) override;
+  void OnElementCapturePicked(const std::string& tab_id,
+                              const base::DictValue& rect_payload) override;
   content::WebContents* GetWebContentsForOmniTabId(
       const std::string& tab_id) const override;
   content::WebContents* GetActiveWebContents() const override;
@@ -167,6 +175,7 @@ class OmniShellController : public OmniShellHost,
                     int active_ordinal) override;
   void OnTargetUrlChanged(content::WebContents* source,
                           const GURL& url) override;
+  void OnWebContentsPaneFocused(const std::string& tab_id) override;
   void OnSplitPaneWebViewFocused(const std::string& tab_id);
 
   void DispatchOmniEvent(const std::string& channel,
@@ -207,11 +216,15 @@ class OmniShellController : public OmniShellHost,
   void BurnPrivateSession();
   void EnsureAuxiliaryInitialTab();
   void UpdateZOrder();
+  void FocusWebContents(content::WebContents* wc);
   void FocusShellWebView();
   bool IsShellWebViewFocused() const;
   void FocusPeekWebView();
   bool IsPeekWebViewFocused() const;
   void CheckTopEdgeMousePosition();
+  void StartOrStopShellOverlayWatchdog();
+  void CheckShellOverlayWatchdog();
+  void ClearSplitChromeHover(bool notify_shell);
   void PushTorBootstrapPoll();
   content::WebContents* EnsureTabForOmniId(const std::string& tab_id,
                                            const GURL& url,
@@ -260,13 +273,17 @@ class OmniShellController : public OmniShellHost,
   bool split_chrome_hover_ = false;
   std::string split_chrome_zone_;
   std::string split_hovered_pane_tab_id_;
+  std::string focused_split_tab_id_;
   bool split_dragging_ = false;
   std::unique_ptr<views::Widget> toast_widget_;
   views::ViewTracker toast_label_tracker_;
   base::OneShotTimer toast_timer_;
   base::OneShotTimer preview_hover_timer_;
   base::RepeatingTimer top_edge_watchdog_timer_;
+  base::RepeatingTimer shell_overlay_watchdog_timer_;
   base::RepeatingTimer tor_status_poll_timer_;
+  int split_hover_outside_ticks_ = 0;
+  int floating_outside_ticks_ = 0;
   GURL pending_preview_url_;
   std::string pending_preview_tab_id_;
   bool shift_preview_visible_ = false;
@@ -296,6 +313,7 @@ class OmniShellController : public OmniShellHost,
 
   bool overlay_active_ = false;
   bool top_peek_active_ = false;
+  bool top_peek_input_focused_ = false;
   bool studio_active_ = false;
   std::optional<gfx::RoundedCornersF> last_mcv_radii_;
   bool command_above_peek_ = false;

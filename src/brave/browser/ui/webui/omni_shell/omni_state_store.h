@@ -126,6 +126,12 @@ class OmniStateStore {
                                base::OnceCallback<void(bool)> cb);
   void DeleteVaultPasskeyAsync(const std::string& id,
                                base::OnceCallback<void(bool)> cb);
+  void ListVaultContactsAsync(
+      base::OnceCallback<void(base::DictValue)> cb);
+  void SaveVaultContactAsync(base::DictValue payload,
+                             base::OnceCallback<void(base::DictValue)> cb);
+  void DeleteVaultContactAsync(const std::string& id,
+                               base::OnceCallback<void(bool)> cb);
 
   // Dia Memory & Skills (dia_memory.enc + .dia_memory_key + state.diaSkills)
   void GetMemoriesAsync(const std::string& category,

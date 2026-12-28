@@ -60,6 +60,7 @@ class OmniTabHelper : public content::WebContentsObserver,
   void ApplyUserCosmeticRulesNow();
   static void RefreshUserCosmeticRulesForAllTabs();
   void StartZapMode();
+  void StartElementCapturePicker();
   void TriggerInlineWrite();
   void DeliverInlineWriteResult(const std::string& req_id,
                                 const std::string& text,
@@ -109,6 +110,8 @@ class OmniTabHelper : public content::WebContentsObserver,
                            int active_match_ordinal,
                            bool final_update) override;
   void DidGetUserInteraction(const blink::WebInputEvent& event) override;
+  void OnWebContentsFocused(
+      content::RenderWidgetHost* render_widget_host) override;
   void OnDidAddMessageToConsole(
       content::RenderFrameHost* source_frame,
       blink::mojom::ConsoleMessageLevel log_level,
@@ -154,6 +157,13 @@ class OmniTabHelper : public content::WebContentsObserver,
   void InstallSelectionAiToolbarInFrame(content::RenderFrameHost* rfh);
   void HandleSelectionAiPayload(const base::DictValue& payload);
   void PollSelectionAiRequest();
+  void HandleElementCapturePayload(const base::DictValue& payload);
+  void InstallContactAutofill();
+  void InstallContactAutofillInFrame(content::RenderFrameHost* rfh);
+  void HandleContactAutofillPayload(content::RenderFrameHost* source_frame,
+                                    const base::DictValue& payload);
+  void FillContactInFrame(content::RenderFrameHost* rfh,
+                          const base::DictValue& contact);
 
   std::string omni_tab_id_;
   std::string bridge_token_;
@@ -171,6 +181,7 @@ class OmniTabHelper : public content::WebContentsObserver,
   bool zap_mode_active_ = false;
   bool inline_write_active_ = false;
   bool selection_ai_installed_ = false;
+  bool contact_autofill_installed_ = false;
   bool mobile_lite_mode_ = false;
   bool reader_mode_ = false;
   std::set<int64_t> intercepted_nav_ids_;

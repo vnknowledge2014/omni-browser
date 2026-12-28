@@ -327,6 +327,7 @@ class VaultEngine {
       passwords: [],
       passkeys: [],
       neverSaveHosts: [],
+      contacts: [],
     };
     this._loadSync();
   }
@@ -395,6 +396,7 @@ class VaultEngine {
         this.data.passwords = Array.isArray(parsed.passwords) ? parsed.passwords : [];
         this.data.passkeys = Array.isArray(parsed.passkeys) ? parsed.passkeys : [];
         this.data.neverSaveHosts = Array.isArray(parsed.neverSaveHosts) ? parsed.neverSaveHosts : [];
+        this.data.contacts = Array.isArray(parsed.contacts) ? parsed.contacts : [];
       }
     } catch (_err) {}
   }
@@ -468,6 +470,7 @@ class VaultEngine {
       counts: {
         passwords: this.data.passwords.length,
         passkeys: this.data.passkeys.length,
+        contacts: Array.isArray(this.data.contacts) ? this.data.contacts.length : 0,
       },
       passwords: mappedPasswords,
       passkeys: mappedPasskeys,
@@ -1067,6 +1070,118 @@ class VaultEngine {
     const idx = this.data.passkeys.findIndex((x) => x.id === id);
     if (idx === -1) return { ok: false };
     this.data.passkeys.splice(idx, 1);
+    this._saveSync();
+    return { ok: true };
+  }
+
+  listContacts() {
+    const src = Array.isArray(this.data.contacts) ? this.data.contacts : [];
+    const contacts = [];
+    for (const entry of src) {
+      if (!entry || !entry.id) continue;
+      let profile = {};
+      if (entry.encryptedProfile) {
+        try {
+          const dec = this.decryptSecret(entry.encryptedProfile);
+          if (dec) {
+            const parsed = JSON.parse(dec);
+            if (parsed && typeof parsed === 'object') profile = parsed;
+          }
+        } catch (_err) {}
+      }
+      contacts.push({
+        id: entry.id,
+        label: entry.label || profile.fullName || 'Contact',
+        isDefault: Boolean(entry.isDefault),
+        createdAt: entry.createdAt || 0,
+        updatedAt: entry.updatedAt || 0,
+        fullName: String(profile.fullName || ''),
+        firstName: String(profile.firstName || ''),
+        lastName: String(profile.lastName || ''),
+        email: String(profile.email || ''),
+        phone: String(profile.phone || ''),
+        organization: String(profile.organization || ''),
+        street: String(profile.street || ''),
+        city: String(profile.city || ''),
+        state: String(profile.state || ''),
+        postalCode: String(profile.postalCode || ''),
+        country: String(profile.country || ''),
+      });
+    }
+    return { ok: true, contacts };
+  }
+
+  saveContact(payload = {}) {
+    if (!Array.isArray(this.data.contacts)) this.data.contacts = [];
+    const trimMax = (val, maxLen) => String(val ?? '').trim().slice(0, maxLen);
+    let id = trimMax(payload.id, 64);
+    if (!id) {
+      id = `cnt_${crypto.randomBytes(6).toString('hex')}`;
+    }
+    let fullName = trimMax(payload.fullName, 160);
+    let firstName = trimMax(payload.firstName, 80);
+    let lastName = trimMax(payload.lastName, 80);
+    if (fullName && !firstName && !lastName) {
+      const spIdx = fullName.indexOf(' ');
+      if (spIdx === -1) {
+        firstName = fullName;
+      } else {
+        firstName = fullName.slice(0, spIdx);
+        lastName = fullName.slice(spIdx + 1).trim();
+      }
+    } else if (!fullName && (firstName || lastName)) {
+      fullName = `${firstName} ${lastName}`.trim();
+    }
+    const label = trimMax(payload.label, 80) || fullName || 'Personal';
+    const isDefault =
+      typeof payload.isDefault === 'boolean'
+        ? payload.isDefault
+        : this.data.contacts.length === 0;
+    const now = Date.now();
+    const profile = {
+      fullName,
+      firstName,
+      lastName,
+      email: trimMax(payload.email, 160),
+      phone: trimMax(payload.phone, 64),
+      organization: trimMax(payload.organization, 160),
+      street: trimMax(payload.street, 240),
+      city: trimMax(payload.city, 120),
+      state: trimMax(payload.state, 120),
+      postalCode: trimMax(payload.postalCode, 40),
+      country: trimMax(payload.country, 120),
+    };
+    const encryptedProfile = this.encryptSecret(JSON.stringify(profile));
+    if (isDefault) {
+      for (const existing of this.data.contacts) {
+        if (existing) existing.isDefault = false;
+      }
+    }
+    const existingIdx = this.data.contacts.findIndex((c) => c && c.id === id);
+    const createdAt =
+      existingIdx !== -1 ? this.data.contacts[existingIdx].createdAt || now : now;
+    const stored = {
+      id,
+      label,
+      isDefault,
+      createdAt,
+      updatedAt: now,
+      encryptedProfile,
+    };
+    if (existingIdx !== -1) this.data.contacts[existingIdx] = stored;
+    else this.data.contacts.push(stored);
+    this._saveSync();
+    return {
+      ok: true,
+      contact: { id, label, isDefault, createdAt, updatedAt: now, ...profile },
+    };
+  }
+
+  deleteContact(id) {
+    if (!Array.isArray(this.data.contacts)) return { ok: false };
+    const idx = this.data.contacts.findIndex((c) => c && c.id === String(id || ''));
+    if (idx === -1) return { ok: false };
+    this.data.contacts.splice(idx, 1);
     this._saveSync();
     return { ok: true };
   }

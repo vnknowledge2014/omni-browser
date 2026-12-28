@@ -5663,13 +5663,111 @@ function setupGuestPasswordManagerBridge() {
     } catch (_) {}
   };
 
+  const classifyContactField = (el) => {
+    if (!el || el.disabled || el.readOnly) return '';
+    const tag = (el.tagName || '').toUpperCase();
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') return '';
+    const type = String(el.type || 'text').toLowerCase();
+    if (tag === 'INPUT' && !['text', 'email', 'tel', 'search', ''].includes(type)) return '';
+    const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+    if (ac.includes('cc-') || ac.includes('password') || ac.includes('one-time')) return '';
+    if (
+      ac.includes('given-name') || ac.includes('family-name') || ac === 'name' ||
+      ac.includes('email') || ac.includes('tel') || ac.includes('organization') ||
+      ac.includes('street-address') || ac.includes('address-line') ||
+      ac.includes('address-level') || ac.includes('postal-code') || ac.includes('country')
+    ) {
+      return ac;
+    }
+    const labelTxt = el.id ? (document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.textContent || '') : '';
+    const hint = `${el.name || ''} ${el.id || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''} ${labelTxt}`.toLowerCase();
+    if (/\b(card|cvv|cvc|iban|ssn|password|passcode|otp)\b/.test(hint)) return '';
+    if (type === 'email' || /\be-?mail\b/.test(hint)) return 'email';
+    if (type === 'tel' || /\b(phone|mobile|telephone|tel)\b/.test(hint)) return 'tel';
+    if (/\b(first[_ -]?name|fname|given[_ -]?name|last[_ -]?name|lname|family[_ -]?name|full[_ -]?name|your[_ -]?name|recipient|contact[_ -]?name)\b/.test(hint)) return 'name';
+    if (/\b(street|address|addr|postal|zip[_ -]?code|postcode|city|town|province|country|company|organization)\b/.test(hint)) return 'address';
+    return '';
+  };
+
+  let contactHostEl = null;
+  const closeContactPopup = () => {
+    if (contactHostEl) {
+      contactHostEl.remove();
+      contactHostEl = null;
+    }
+  };
+
+  const maybeOpenContactAutofillFor = async (target) => {
+    if (guestPolicy.isEphemeral || guestPolicy.isTor || guestPolicy.autoFillCredentials === false) return;
+    if (!classifyContactField(target)) {
+      closeContactPopup();
+      return;
+    }
+    try {
+      const res = await ipcRenderer.invoke('arc:guest-query-contacts');
+      const contacts = Array.isArray(res?.contacts) ? res.contacts : [];
+      if (!res?.ok || contacts.length === 0 || document.activeElement !== target) return;
+      closeContactPopup();
+      const r = target.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return;
+      contactHostEl = document.createElement('div');
+      contactHostEl.setAttribute('data-omni-contact-autofill', '1');
+      contactHostEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483645;';
+      const shadow = contactHostEl.attachShadow({ mode: 'closed' });
+      const st = document.createElement('style');
+      st.textContent = [
+        ':host{all:initial;}',
+        '.menu{position:fixed;pointer-events:auto;min-width:220px;max-width:310px;padding:4px;border-radius:10px;',
+        '  background:rgba(19,21,28,0.96);backdrop-filter:blur(16px);border:1px solid rgba(125,156,255,0.42);',
+        '  box-shadow:0 14px 36px rgba(0,0,0,0.48);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;}',
+        '.btn{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:0;background:transparent;',
+        '  color:#f1f5f9;border-radius:7px;padding:6px 9px;cursor:pointer;text-align:left;}',
+        '.btn:hover{background:rgba(125,156,255,0.2);}',
+        '.t{font-size:12px;font-weight:600;}',
+        '.s{font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}',
+      ].join('\n');
+      const menu = document.createElement('div');
+      menu.className = 'menu';
+      menu.style.top = `${Math.round(Math.min(r.bottom + 4, Math.max(8, window.innerHeight - 140)))}px`;
+      menu.style.left = `${Math.round(Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - 260)))}px`;
+      for (const c of contacts.slice(0, 4)) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        const t = document.createElement('span');
+        t.className = 't';
+        t.textContent = `Fill Contact: ${c.label || c.fullName || 'Profile'}`;
+        const s = document.createElement('span');
+        s.className = 's';
+        s.textContent = c.preview || c.email || c.fullName || '';
+        btn.append(t, s);
+        btn.addEventListener('mousedown', async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          await ipcRenderer.invoke('arc:guest-fill-contact', { contactId: c.id });
+          closeContactPopup();
+        });
+        menu.appendChild(btn);
+      }
+      shadow.append(st, menu);
+      document.documentElement.appendChild(contactHostEl);
+    } catch (_) {}
+  };
+
   window.addEventListener(
     'focusin',
     (e) => {
-      if (e.target && e.target.tagName === 'INPUT') {
-        maybeOpenAutofillFor(e.target);
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+        if (e.target.tagName === 'INPUT' && resolveLoginFieldPair(e.target)) {
+          closeContactPopup();
+          maybeOpenAutofillFor(e.target);
+        } else {
+          closeAutofillPopup();
+          maybeOpenContactAutofillFor(e.target);
+        }
       } else {
         closeAutofillPopup();
+        closeContactPopup();
       }
     },
     true
@@ -5679,8 +5777,10 @@ function setupGuestPasswordManagerBridge() {
     'mousedown',
     (e) => {
       if (shadowHost && e.target === shadowHost) return;
+      if (contactHostEl && e.target === contactHostEl) return;
       if (activeTargetInput && e.target === activeTargetInput) return;
       closeAutofillPopup();
+      closeContactPopup();
     },
     true
   );
@@ -5688,12 +5788,15 @@ function setupGuestPasswordManagerBridge() {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape') closeAutofillPopup();
+      if (e.key === 'Escape') {
+        closeAutofillPopup();
+        closeContactPopup();
+      }
     },
     true
   );
 
-  window.addEventListener('scroll', closeAutofillPopup, { capture: true, passive: true });
+  window.addEventListener('scroll', () => { closeAutofillPopup(); closeContactPopup(); }, { capture: true, passive: true });
 
   const captureCredentialFromScope = (scopeEl) => {
     if (guestPolicy.offerSavePasswords === false) return;

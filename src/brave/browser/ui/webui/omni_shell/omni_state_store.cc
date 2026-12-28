@@ -1541,6 +1541,9 @@ base::DictValue OmniStateStore::LoadPasswordVaultBlocking() {
   if (!data.FindList("neverSaveHosts")) {
     data.Set("neverSaveHosts", base::ListValue());
   }
+  if (!data.FindList("contacts")) {
+    data.Set("contacts", base::ListValue());
+  }
   if (!data.contains("version")) {
     data.Set("version", 1);
   }
@@ -1626,10 +1629,15 @@ void OmniStateStore::GetVaultSummaryAsync(
               total_never_save = static_cast<int>(never->size());
               never_out = never->Clone();
             }
+            int total_contacts = 0;
+            if (const base::ListValue* contacts = vault.FindList("contacts")) {
+              total_contacts = static_cast<int>(contacts->size());
+            }
             base::DictValue counts;
             counts.Set("passwords", total_passwords);
             counts.Set("passkeys", total_passkeys);
             counts.Set("neverSave", total_never_save);
+            counts.Set("contacts", total_contacts);
             base::DictValue out;
             out.Set("ok", true);
             out.Set("passwords", std::move(filtered_pwds));
@@ -1817,6 +1825,199 @@ void OmniStateStore::SetVaultNeverSaveAsync(const std::string& host,
             return self->SavePasswordVaultBlocking(vault);
           },
           base::Unretained(this), host, blocked),
+      std::move(cb));
+}
+
+void OmniStateStore::ListVaultContactsAsync(
+    base::OnceCallback<void(base::DictValue)> cb) {
+  io_task_runner_->PostTaskAndReplyWithResult(
+      FROM_HERE,
+      base::BindOnce(
+          [](OmniStateStore* self) {
+            base::DictValue vault = self->LoadPasswordVaultBlocking();
+            std::vector<uint8_t> key =
+                self->LoadOrCreateAesKeyBlocking(kOmniVaultKeyName);
+            base::ListValue out_list;
+            if (const base::ListValue* contacts = vault.FindList("contacts")) {
+              for (const base::Value& entry : *contacts) {
+                const base::DictValue* d = entry.GetIfDict();
+                if (!d) continue;
+                const std::string* id = d->FindString("id");
+                if (!id || id->empty()) continue;
+                base::DictValue profile;
+                if (const base::DictValue* env =
+                        d->FindDict("encryptedProfile")) {
+                  std::string json_str = self->DecryptEnvelope(key, *env);
+                  if (!json_str.empty()) {
+                    if (auto parsed = base::JSONReader::ReadDict(
+                            json_str, base::JSON_PARSE_CHROMIUM_EXTENSIONS)) {
+                      profile = std::move(*parsed);
+                    }
+                  }
+                }
+                base::DictValue item;
+                item.Set("id", *id);
+                item.Set("label",
+                         d->FindString("label") ? *d->FindString("label")
+                                                : "Contact");
+                item.Set("isDefault", d->FindBool("isDefault").value_or(false));
+                item.Set("createdAt", d->FindDouble("createdAt").value_or(0.0));
+                item.Set("updatedAt", d->FindDouble("updatedAt").value_or(0.0));
+                for (const char* k : {"fullName", "firstName", "lastName",
+                                      "email", "phone", "organization",
+                                      "street", "city", "state", "postalCode",
+                                      "country"}) {
+                  const std::string* v = profile.FindString(k);
+                  item.Set(k, v ? *v : "");
+                }
+                out_list.Append(std::move(item));
+              }
+            }
+            base::DictValue out;
+            out.Set("ok", true);
+            out.Set("contacts", std::move(out_list));
+            return out;
+          },
+          base::Unretained(this)),
+      std::move(cb));
+}
+
+void OmniStateStore::SaveVaultContactAsync(
+    base::DictValue payload,
+    base::OnceCallback<void(base::DictValue)> cb) {
+  io_task_runner_->PostTaskAndReplyWithResult(
+      FROM_HERE,
+      base::BindOnce(
+          [](OmniStateStore* self, base::DictValue in) {
+            base::DictValue vault = self->LoadPasswordVaultBlocking();
+            std::vector<uint8_t> key =
+                self->LoadOrCreateAesKeyBlocking(kOmniVaultKeyName);
+            base::ListValue* contacts = vault.FindList("contacts");
+            auto read_trimmed = [&](const char* k, size_t max_len) {
+              const std::string* s = in.FindString(k);
+              if (!s) return std::string();
+              std::string t(base::TrimWhitespaceASCII(*s, base::TRIM_ALL));
+              if (t.size() > max_len) t.resize(max_len);
+              return t;
+            };
+            std::string id = read_trimmed("id", 64);
+            if (id.empty()) {
+              id = "cnt_" +
+                   base::Uuid::GenerateRandomV4().AsLowercaseString().substr(
+                       0, 12);
+            }
+            std::string full_name = read_trimmed("fullName", 160);
+            std::string first_name = read_trimmed("firstName", 80);
+            std::string last_name = read_trimmed("lastName", 80);
+            if (!full_name.empty() && first_name.empty() && last_name.empty()) {
+              size_t sp = full_name.find(' ');
+              if (sp == std::string::npos) {
+                first_name = full_name;
+              } else {
+                first_name = full_name.substr(0, sp);
+                last_name = std::string(base::TrimWhitespaceASCII(
+                    full_name.substr(sp + 1), base::TRIM_ALL));
+              }
+            } else if (full_name.empty() &&
+                       (!first_name.empty() || !last_name.empty())) {
+              full_name = std::string(base::TrimWhitespaceASCII(
+                  first_name + " " + last_name, base::TRIM_ALL));
+            }
+            std::string label = read_trimmed("label", 80);
+            if (label.empty()) {
+              label = !full_name.empty() ? full_name : "Personal";
+            }
+            const bool is_default =
+                in.FindBool("isDefault").value_or(contacts->empty());
+            const double now_ms =
+                base::Time::Now().InMillisecondsSinceUnixEpoch();
+
+            base::DictValue profile;
+            profile.Set("fullName", full_name);
+            profile.Set("firstName", first_name);
+            profile.Set("lastName", last_name);
+            profile.Set("email", read_trimmed("email", 160));
+            profile.Set("phone", read_trimmed("phone", 64));
+            profile.Set("organization", read_trimmed("organization", 160));
+            profile.Set("street", read_trimmed("street", 240));
+            profile.Set("city", read_trimmed("city", 120));
+            profile.Set("state", read_trimmed("state", 120));
+            profile.Set("postalCode", read_trimmed("postalCode", 40));
+            profile.Set("country", read_trimmed("country", 120));
+
+            std::string profile_json;
+            base::JSONWriter::Write(profile, &profile_json);
+
+            base::DictValue stored;
+            stored.Set("id", id);
+            stored.Set("label", label);
+            stored.Set("isDefault", is_default);
+            stored.Set("updatedAt", now_ms);
+            stored.Set("encryptedProfile",
+                       self->EncryptEnvelope(key, profile_json));
+
+            if (is_default) {
+              for (base::Value& existing : *contacts) {
+                if (base::DictValue* ed = existing.GetIfDict()) {
+                  ed->Set("isDefault", false);
+                }
+              }
+            }
+            bool replaced = false;
+            for (base::Value& existing : *contacts) {
+              base::DictValue* ed = existing.GetIfDict();
+              if (ed && ed->FindString("id") && *ed->FindString("id") == id) {
+                stored.Set("createdAt",
+                           ed->FindDouble("createdAt").value_or(now_ms));
+                *ed = stored.Clone();
+                replaced = true;
+                break;
+              }
+            }
+            if (!replaced) {
+              stored.Set("createdAt", now_ms);
+              contacts->Append(stored.Clone());
+            }
+            const bool saved = self->SavePasswordVaultBlocking(vault);
+            base::DictValue contact_out = std::move(profile);
+            contact_out.Set("id", id);
+            contact_out.Set("label", label);
+            contact_out.Set("isDefault", is_default);
+            contact_out.Set("createdAt",
+                            stored.FindDouble("createdAt").value_or(now_ms));
+            contact_out.Set("updatedAt", now_ms);
+            base::DictValue out;
+            out.Set("ok", saved);
+            out.Set("contact", std::move(contact_out));
+            return out;
+          },
+          base::Unretained(this), std::move(payload)),
+      std::move(cb));
+}
+
+void OmniStateStore::DeleteVaultContactAsync(
+    const std::string& id,
+    base::OnceCallback<void(bool)> cb) {
+  io_task_runner_->PostTaskAndReplyWithResult(
+      FROM_HERE,
+      base::BindOnce(
+          [](OmniStateStore* self, std::string target_id) {
+            base::DictValue vault = self->LoadPasswordVaultBlocking();
+            base::ListValue* contacts = vault.FindList("contacts");
+            bool removed = false;
+            if (contacts) {
+              removed = contacts->EraseIf([&](const base::Value& v) {
+                const base::DictValue* d = v.GetIfDict();
+                return d && d->FindString("id") &&
+                       *d->FindString("id") == target_id;
+              }) > 0;
+            }
+            if (removed) {
+              self->SavePasswordVaultBlocking(vault);
+            }
+            return removed;
+          },
+          base::Unretained(this), id),
       std::move(cb));
 }
 

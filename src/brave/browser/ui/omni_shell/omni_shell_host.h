@@ -35,6 +35,8 @@ class OmniShellHost {
 
   virtual void SyncViewport(const base::DictValue& layout_spec) = 0;
   virtual void SetOverlayActive(const base::DictValue& payload) = 0;
+  virtual base::DictValue EnsureWebPaneInteractive(
+      const base::DictValue& payload) = 0;
   virtual void NotifySidebarHoverState(const base::DictValue& payload) = 0;
   virtual base::DictValue GetLayerHitTestState() const = 0;
 
@@ -72,6 +74,12 @@ class OmniShellHost {
   virtual void CapturePageSnapshotAsync(
       const std::string& tab_id,
       base::OnceCallback<void(base::DictValue)> callback) = 0;
+  virtual void CaptureFullPageSnapshotAsync(
+      const std::string& tab_id,
+      base::OnceCallback<void(base::DictValue)> callback) = 0;
+  virtual void StartElementCapturePicker(const std::string& tab_id) = 0;
+  virtual void OnElementCapturePicked(const std::string& tab_id,
+                                      const base::DictValue& rect_payload) = 0;
   virtual content::WebContents* GetWebContentsForOmniTabId(
       const std::string& tab_id) const = 0;
   virtual content::WebContents* GetActiveWebContents() const = 0;
@@ -95,6 +103,7 @@ class OmniShellHost {
                             int active_ordinal) = 0;
   virtual void OnTargetUrlChanged(content::WebContents* source,
                                   const GURL& url) = 0;
+  virtual void OnWebContentsPaneFocused(const std::string& tab_id) = 0;
 
   virtual void DispatchOmniEvent(const std::string& channel,
                                  base::Value payload) = 0;

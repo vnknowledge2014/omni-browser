@@ -562,7 +562,7 @@ async function main() {
     assert.ok(!appJs.includes('void els.sidebarScrollArea.offsetWidth'), 'app.js must not trigger forced offsetWidth reflow');
     assert.ok(appJs.includes("motionTier !== 'lite'"), 'startViewTransition must be gated to motionTier !== lite');
     assert.ok(appJs.includes("'startViewTransition' in Element.prototype"), 'app.js must prefer element-scoped startViewTransition');
-    assert.ok(appJs.includes('transition.ready.catch(() => {})'), 'app.js must attach .ready.catch(() => {}) to View Transitions');
+    assert.match(appJs, /transition\??\.ready\??\.catch\??\.\(\(\) => \{\}\)/, 'app.js must attach .ready.catch(() => {}) to View Transitions');
   });
 
   await test('All 3 shell windows (app.js, omni_private.html, omni_workspace.html) stamp all 4 data-* tier attributes & subscribe live', () => {

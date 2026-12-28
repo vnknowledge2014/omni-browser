@@ -350,10 +350,24 @@
           ? payloadOrId
           : { entryId: payloadOrId }
       ),
+    vaultListContacts: () => invoke('arc:vault-list-contacts'),
+    vaultSaveContact: (payload) => invoke('arc:vault-save-contact', payload || {}),
+    vaultDeleteContact: (id) =>
+      invoke('arc:vault-delete-contact', id && typeof id === 'object' ? id.id : id),
+    vaultFillContactActiveTab: (payloadOrId) =>
+      invoke(
+        'arc:vault-fill-contact-active-tab',
+        payloadOrId && typeof payloadOrId === 'object'
+          ? payloadOrId
+          : { contactId: payloadOrId }
+      ),
 
     // MRU, Capture, Extensions, Downloads & DevTools
     getMruSnapshots: (tabIds) => invoke('arc:get-mru-snapshots', tabIds || []),
     capturePageSnapshot: (tabId) => invoke('arc:capture-page-snapshot', tabId),
+    captureFullPageSnapshot: (tabId) => invoke('arc:capture-full-page', tabId),
+    startElementCapture: (tabId) => invoke('arc:start-element-capture', tabId),
+    saveCapturePng: (payload) => invoke('arc:save-capture-png', payload || {}),
     cropAndCopyCapture: (payload) => invoke('arc:crop-and-copy-capture', payload || {}),
     fetchLinkPreview: (payload) => invoke('arc:fetch-link-preview', payload || {}),
     listExtensions: (profileId) => invoke('arc:ext-list', profileId || 'work'),

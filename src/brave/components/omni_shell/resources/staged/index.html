@@ -1856,7 +1856,10 @@
           <div class="popover-subtitle">Drag across the webpage preview to crop, copy to Clipboard, or pin as Live Capture on Easel.</div>
         </div>
         <div class="capture-actions">
-          <button id="btn-capture-full" class="popover-action-btn" type="button">Copy Full Page</button>
+          <button id="btn-capture-element" class="popover-action-btn" type="button" title="Pick a DOM element on the webpage to capture cleanly">Pick Element</button>
+          <button id="btn-capture-scrolling" class="popover-action-btn" type="button" title="Scroll and stitch the entire page into a single PNG">Full Scrolling Page</button>
+          <button id="btn-capture-full" class="popover-action-btn" type="button">Copy Image</button>
+          <button id="btn-capture-save-png" class="popover-action-btn" type="button">Save PNG</button>
           <button id="btn-capture-to-easel" class="arc-pill-action" type="button">
             <span>Pin to Easel</span>
             <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -3224,6 +3227,73 @@
                 <span id="vault-passkeys-count" class="status-chip">0</span>
               </div>
               <div id="vault-passkeys-list" class="vault-items-list"></div>
+            </div>
+
+            <div class="settings-card">
+              <div class="settings-card-header">
+                <span>Contact Details Autofill</span>
+                <div class="vault-item-actions">
+                  <span id="vault-contacts-count" class="status-chip">0</span>
+                  <button id="btn-vault-toggle-add-contact" class="arc-pill-action" type="button">+ Add Contact</button>
+                </div>
+              </div>
+              <div class="settings-row-desc" style="margin-bottom:8px;">Encrypted locally in Omni Vault. Offers 1-click Shadow-DOM autofill on contact &amp; shipping forms (disabled in Private and Tor windows).</div>
+              <form id="vault-add-contact-form" class="vault-add-form" hidden>
+                <input id="vault-contact-edit-id" type="hidden" value="">
+                <div class="settings-form-grid">
+                  <label class="settings-field" for="vault-contact-label">
+                    <span>Label</span>
+                    <input id="vault-contact-label" class="code-field" type="text" placeholder="Personal / Work" maxlength="80">
+                  </label>
+                  <label class="settings-field" for="vault-contact-fullname">
+                    <span>Full Name</span>
+                    <input id="vault-contact-fullname" class="code-field" type="text" placeholder="Alex Nguyen" autocomplete="name" required>
+                  </label>
+                  <label class="settings-field" for="vault-contact-email">
+                    <span>Email</span>
+                    <input id="vault-contact-email" class="code-field" type="email" placeholder="alex@example.com" autocomplete="email">
+                  </label>
+                  <label class="settings-field" for="vault-contact-phone">
+                    <span>Phone</span>
+                    <input id="vault-contact-phone" class="code-field" type="tel" placeholder="+84 90 123 4567" autocomplete="tel">
+                  </label>
+                  <label class="settings-field span-2" for="vault-contact-org">
+                    <span>Organization (Optional)</span>
+                    <input id="vault-contact-org" class="code-field" type="text" placeholder="Company or team" autocomplete="organization">
+                  </label>
+                  <label class="settings-field span-2" for="vault-contact-street">
+                    <span>Street Address</span>
+                    <input id="vault-contact-street" class="code-field" type="text" placeholder="123 Main Street" autocomplete="street-address">
+                  </label>
+                  <label class="settings-field" for="vault-contact-city">
+                    <span>City</span>
+                    <input id="vault-contact-city" class="code-field" type="text" placeholder="Ho Chi Minh City" autocomplete="address-level2">
+                  </label>
+                  <label class="settings-field" for="vault-contact-state">
+                    <span>State / Province</span>
+                    <input id="vault-contact-state" class="code-field" type="text" placeholder="State or Province" autocomplete="address-level1">
+                  </label>
+                  <label class="settings-field" for="vault-contact-postal">
+                    <span>Postal Code</span>
+                    <input id="vault-contact-postal" class="code-field" type="text" placeholder="700000" autocomplete="postal-code">
+                  </label>
+                  <label class="settings-field" for="vault-contact-country">
+                    <span>Country</span>
+                    <input id="vault-contact-country" class="code-field" type="text" placeholder="Vietnam" autocomplete="country-name">
+                  </label>
+                </div>
+                <div class="settings-row" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);">
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+                    <input id="vault-contact-default" type="checkbox">
+                    <span>Default contact profile</span>
+                  </label>
+                  <div class="vault-item-actions">
+                    <button id="btn-vault-contact-cancel" class="popover-action-btn" type="button">Cancel</button>
+                    <button id="btn-vault-contact-submit" class="arc-pill-action" type="submit">Save Contact</button>
+                  </div>
+                </div>
+              </form>
+              <div id="vault-contacts-list" class="vault-items-list"></div>
             </div>
 
             <div class="settings-card">

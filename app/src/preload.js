@@ -272,10 +272,24 @@ const api = Object.freeze({
         ? payloadOrId
         : { entryId: payloadOrId }
     ),
+  vaultListContacts: () => ipcRenderer.invoke('arc:vault-list-contacts'),
+  vaultSaveContact: (payload) => ipcRenderer.invoke('arc:vault-save-contact', payload || {}),
+  vaultDeleteContact: (id) =>
+    ipcRenderer.invoke('arc:vault-delete-contact', id && typeof id === 'object' ? id.id : id),
+  vaultFillContactActiveTab: (payloadOrId) =>
+    ipcRenderer.invoke(
+      'arc:vault-fill-contact-active-tab',
+      payloadOrId && typeof payloadOrId === 'object'
+        ? payloadOrId
+        : { contactId: payloadOrId }
+    ),
 
   // MRU Snapshots, Capture, Link Previews, Extensions, Downloads & DevTools
   getMruSnapshots: (tabIds) => ipcRenderer.invoke('arc:get-mru-snapshots', tabIds),
   capturePageSnapshot: (tabId) => ipcRenderer.invoke('arc:capture-page-snapshot', tabId),
+  captureFullPageSnapshot: (tabId) => ipcRenderer.invoke('arc:capture-full-page', tabId),
+  startElementCapture: (tabId) => ipcRenderer.invoke('arc:start-element-capture', tabId),
+  saveCapturePng: (payload) => ipcRenderer.invoke('arc:save-capture-png', payload || {}),
   cropAndCopyCapture: (payload) => ipcRenderer.invoke('arc:crop-and-copy-capture', payload),
   fetchLinkPreview: (payload) => ipcRenderer.invoke('arc:fetch-link-preview', payload),
   listExtensions: (profileId) => ipcRenderer.invoke('arc:ext-list', profileId),

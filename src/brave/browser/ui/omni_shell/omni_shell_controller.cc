@@ -13,6 +13,7 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
+#include "base/memory/ref_counted.h"
 #include "base/no_destructor.h"
 #include "base/strings/escape.h"
 #include "base/strings/string_number_conversions.h"
@@ -52,6 +53,7 @@
 #include "chrome/browser/ui/tabs/tab_muted_utils.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/browser/ui/views/frame/contents_web_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/common/pref_names.h"
 #include "components/find_in_page/find_tab_helper.h"
@@ -81,12 +83,14 @@
 #include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_ui.h"
+#include "content/public/common/isolated_world_ids.h"
 #include "content/public/common/page_zoom.h"
 #include "content/public/common/url_constants.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
+#include "third_party/skia/include/core/SkCanvas.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/base/clipboard/clipboard_buffer.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
@@ -1297,7 +1301,12 @@ void OmniShellController::Shutdown() {
   pending_preview_tab_id_.clear();
   shift_preview_visible_ = false;
   top_edge_watchdog_timer_.Stop();
+  shell_overlay_watchdog_timer_.Stop();
   tor_status_poll_timer_.Stop();
+  split_hover_outside_ticks_ = 0;
+  floating_outside_ticks_ = 0;
+  top_peek_input_focused_ = false;
+  focused_split_tab_id_.clear();
   toast_label_tracker_.SetView(nullptr);
   if (toast_widget_) {
     if (!toast_widget_->IsClosed()) {
@@ -1490,6 +1499,157 @@ void OmniShellController::FocusPeekWebView() {
   }
 }
 
+void OmniShellController::FocusWebContents(content::WebContents* wc) {
+  if (!wc || wc->WasDiscarded() || !browser_view_ ||
+      !browser_view_->GetWidget() || browser_view_->GetWidget()->IsClosed()) {
+    return;
+  }
+  wc->UpdateWebContentsVisibility(content::Visibility::VISIBLE);
+  bool requested_view_focus = false;
+  for (OmniSplitPaneWebView* pv : split_pane_views_) {
+    if (pv && pv->GetVisible() && pv->web_contents() == wc) {
+      pv->RequestFocus();
+      requested_view_focus = true;
+      break;
+    }
+  }
+  if (!requested_view_focus && browser_view_->browser() &&
+      browser_view_->browser()->GetTabStripModel() &&
+      browser_view_->browser()->GetTabStripModel()->GetActiveWebContents() ==
+          wc) {
+    if (MultiContentsView* mcv = browser_view_->multi_contents_view()) {
+      if (ContentsWebView* cwv = mcv->GetActiveContentsView()) {
+        cwv->RequestFocus();
+      }
+    }
+  }
+  wc->Focus();
+}
+
+void OmniShellController::ClearSplitChromeHover(bool notify_shell) {
+  const bool had = split_chrome_hover_ || !split_chrome_zone_.empty() ||
+                   !split_hovered_pane_tab_id_.empty();
+  split_chrome_hover_ = false;
+  split_chrome_zone_.clear();
+  split_hovered_pane_tab_id_.clear();
+  split_hover_outside_ticks_ = 0;
+  if (notify_shell && had && active_ && initialized_) {
+    base::DictValue clear_split;
+    clear_split.Set("active", false);
+    clear_split.Set("zone", "");
+    clear_split.Set("hoveredPaneTabId", "");
+    SendOmniCommand("split-chrome-hover", std::move(clear_split));
+  }
+  StartOrStopShellOverlayWatchdog();
+}
+
+void OmniShellController::StartOrStopShellOverlayWatchdog() {
+  const bool need = active_ && initialized_ &&
+                    (split_chrome_hover_ ||
+                     (floating_open_ && sidebar_hidden_) || split_dragging_);
+  if (need) {
+    if (!shell_overlay_watchdog_timer_.IsRunning()) {
+      shell_overlay_watchdog_timer_.Start(
+          FROM_HERE, base::Milliseconds(150), this,
+          &OmniShellController::CheckShellOverlayWatchdog);
+    }
+  } else {
+    split_hover_outside_ticks_ = 0;
+    floating_outside_ticks_ = 0;
+    if (shell_overlay_watchdog_timer_.IsRunning()) {
+      shell_overlay_watchdog_timer_.Stop();
+    }
+  }
+}
+
+void OmniShellController::CheckShellOverlayWatchdog() {
+  if (!active_ || !initialized_ || !browser_view_ ||
+      !browser_view_->GetWidget() || browser_view_->GetWidget()->IsClosed()) {
+    shell_overlay_watchdog_timer_.Stop();
+    split_hover_outside_ticks_ = 0;
+    floating_outside_ticks_ = 0;
+    return;
+  }
+  if (!split_chrome_hover_ && !(floating_open_ && sidebar_hidden_) &&
+      !split_dragging_) {
+    shell_overlay_watchdog_timer_.Stop();
+    return;
+  }
+  if (!browser_view_->GetWidget()->IsActive()) {
+    bool changed = false;
+    if (split_chrome_hover_) {
+      ClearSplitChromeHover(true);
+      changed = true;
+    }
+    if (split_dragging_) {
+      split_dragging_ = false;
+      changed = true;
+    }
+    if (floating_open_ && sidebar_hidden_ && !overlay_active_) {
+      floating_open_ = false;
+      changed = true;
+      base::DictValue leave_payload;
+      leave_payload.Set("instant", true);
+      SendOmniCommand("edge-hover-leave", std::move(leave_payload));
+    }
+    if (changed) {
+      UpdateZOrder();
+    }
+    StartOrStopShellOverlayWatchdog();
+    return;
+  }
+
+  gfx::Point pt = display::Screen::Get()->GetCursorScreenPoint();
+  views::View::ConvertPointFromScreen(browser_view_, &pt);
+  bool need_z_update = false;
+
+  if (split_chrome_hover_) {
+    const bool no_split = split_pane_rects_.size() < 2;
+    const bool outside_split =
+        !split_dragging_ && !overlay_active_ &&
+        !IsPointInSplitChromeZone(pt, /*sticky=*/true);
+    if (no_split) {
+      ClearSplitChromeHover(true);
+      need_z_update = true;
+    } else if (outside_split) {
+      ++split_hover_outside_ticks_;
+      if (split_hover_outside_ticks_ >= 2) {
+        ClearSplitChromeHover(true);
+        need_z_update = true;
+      }
+    } else {
+      split_hover_outside_ticks_ = 0;
+    }
+  }
+
+  if (floating_open_ && sidebar_hidden_ && !overlay_active_ &&
+      !split_dragging_) {
+    const bool outside_sidebar =
+        pt.x() > sidebar_width_ + 24 || pt.x() < -8 || pt.y() < -8 ||
+        pt.y() > browser_view_->height() + 8;
+    if (outside_sidebar) {
+      ++floating_outside_ticks_;
+      if (floating_outside_ticks_ >= 2) {
+        floating_open_ = false;
+        floating_outside_ticks_ = 0;
+        need_z_update = true;
+        base::DictValue leave_payload;
+        leave_payload.Set("relX", pt.x());
+        leave_payload.Set("relY", pt.y());
+        leave_payload.Set("instant", true);
+        SendOmniCommand("edge-hover-leave", std::move(leave_payload));
+      }
+    } else {
+      floating_outside_ticks_ = 0;
+    }
+  }
+
+  if (need_z_update) {
+    UpdateZOrder();
+  }
+  StartOrStopShellOverlayWatchdog();
+}
+
 void OmniShellController::UpdateZOrder() {
   if (!active_ || !initialized_ || !browser_view_ || !omni_shell_web_view_ ||
       !browser_view_->GetWidget() || browser_view_->GetWidget()->IsClosed()) {
@@ -1498,6 +1658,12 @@ void OmniShellController::UpdateZOrder() {
   MultiContentsView* mcv = browser_view_->multi_contents_view();
   if (!mcv) {
     return;
+  }
+  if (split_pane_rects_.size() < 2 && split_chrome_hover_) {
+    split_chrome_hover_ = false;
+    split_chrome_zone_.clear();
+    split_hovered_pane_tab_id_.clear();
+    split_hover_outside_ticks_ = 0;
   }
   const gfx::Rect effective_stage =
       has_explicit_stage_bounds_
@@ -1607,15 +1773,16 @@ void OmniShellController::UpdateZOrder() {
         FocusShellWebView();
       } else if (peek_visible_ && !command_above_peek_ && peek_web_view_) {
         FocusPeekWebView();
-      } else if (leaving_top_overlay && IsShellWebViewFocused()) {
+      } else if (leaving_top_overlay && !shell_modal_active && !peek_visible_) {
         if (content::WebContents* active_wc = GetActiveWebContents()) {
-          active_wc->Focus();
+          FocusWebContents(active_wc);
         }
       }
     }
   } else if (shell_modal_active) {
     FocusShellWebView();
   }
+  StartOrStopShellOverlayWatchdog();
 }
 
 void OmniShellController::OnWidgetBoundsChanged(const gfx::Rect& bounds) {
@@ -1633,6 +1800,37 @@ void OmniShellController::OnWidgetActivationChanged(bool active) {
   if (!active_ || !initialized_ || !browser_view_ ||
       !browser_view_->GetWidget() || browser_view_->GetWidget()->IsClosed()) {
     return;
+  }
+  if (!active) {
+    bool changed = false;
+    if (split_chrome_hover_) {
+      ClearSplitChromeHover(true);
+      changed = true;
+    }
+    if (split_dragging_) {
+      split_dragging_ = false;
+      changed = true;
+    }
+    if (top_edge_hover_ || top_peek_active_ || top_peek_input_focused_) {
+      top_edge_hover_ = false;
+      top_peek_active_ = false;
+      top_peek_input_focused_ = false;
+      top_edge_outside_ticks_ = 0;
+      top_edge_watchdog_timer_.Stop();
+      SendOmniCommand("top-edge-hover-leave", base::DictValue());
+      changed = true;
+    }
+    if (floating_open_ && sidebar_hidden_ && !overlay_active_) {
+      floating_open_ = false;
+      base::DictValue leave_payload;
+      leave_payload.Set("instant", true);
+      SendOmniCommand("edge-hover-leave", std::move(leave_payload));
+      changed = true;
+    }
+    if (changed) {
+      UpdateZOrder();
+    }
+    StartOrStopShellOverlayWatchdog();
   }
   base::DictValue payload;
   payload.Set("focused", active);
@@ -1663,7 +1861,7 @@ void OmniShellController::CheckTopEdgeMousePosition() {
     top_edge_watchdog_timer_.Stop();
     return;
   }
-  if (overlay_active_ || IsShellWebViewFocused()) {
+  if (overlay_active_ || top_peek_input_focused_) {
     top_edge_outside_ticks_ = 0;
     return;
   }
@@ -1681,8 +1879,11 @@ void OmniShellController::CheckTopEdgeMousePosition() {
     return;
   }
   top_edge_hover_ = false;
+  top_peek_active_ = false;
+  top_peek_input_focused_ = false;
   top_edge_outside_ticks_ = 0;
   top_edge_watchdog_timer_.Stop();
+  UpdateZOrder();
   base::DictValue top_payload;
   top_payload.Set("relX", pt.x());
   top_payload.Set("relY", pt.y());
@@ -1742,11 +1943,14 @@ void OmniShellController::OnWindowMouseMoved(
           &OmniShellController::CheckTopEdgeMousePosition);
     } else if (top_edge_hover_ && y <= 72) {
       top_edge_outside_ticks_ = 0;
-    } else if (top_edge_hover_ && !overlay_active_ && !IsShellWebViewFocused() &&
+    } else if (top_edge_hover_ && !overlay_active_ && !top_peek_input_focused_ &&
                y > 72) {
       top_edge_hover_ = false;
+      top_peek_active_ = false;
+      top_peek_input_focused_ = false;
       top_edge_outside_ticks_ = 0;
       top_edge_watchdog_timer_.Stop();
+      UpdateZOrder();
       base::DictValue top_payload;
       top_payload.Set("relX", x);
       top_payload.Set("relY", y);
@@ -1769,9 +1973,16 @@ void OmniShellController::OnWindowMouseMoved(
       SendOmniCommand("edge-hover-leave", std::move(payload));
     }
   }
+  if (split_pane_rects_.size() < 2) {
+    if (split_chrome_hover_) {
+      ClearSplitChromeHover(true);
+      UpdateZOrder();
+    }
+    return;
+  }
   if (shell_mode_ == ShellMode::kMain && !top_edge_hover_ && !top_peek_active_ &&
       !overlay_active_ && !studio_active_ && !peek_visible_ && !floating_open_ &&
-      !split_dragging_ && split_pane_rects_.size() >= 2) {
+      !split_dragging_) {
     std::string zone;
     std::string hovered_pane_id;
     const bool in_zone = IsPointInSplitChromeZone(
@@ -1816,13 +2027,30 @@ void OmniShellController::DetachAllSplitPaneViews() {
   }
 }
 
-void OmniShellController::OnSplitPaneWebViewFocused(const std::string& tab_id) {
+void OmniShellController::OnWebContentsPaneFocused(
+    const std::string& tab_id) {
   if (!active_ || !initialized_ || syncing_viewport_ || tab_id.empty()) {
     return;
   }
-  base::DictValue p;
-  p.Set("tabId", tab_id);
-  SendOmniCommand("focus-split-pane", std::move(p));
+  if (split_pane_rects_.size() < 2) {
+    return;
+  }
+  const bool in_split = std::find(split_pane_tab_ids_.begin(),
+                                  split_pane_tab_ids_.end(),
+                                  tab_id) != split_pane_tab_ids_.end();
+  if (!in_split) {
+    return;
+  }
+  if (focused_split_tab_id_ != tab_id) {
+    focused_split_tab_id_ = tab_id;
+    base::DictValue p;
+    p.Set("tabId", tab_id);
+    SendOmniCommand("focus-split-pane", std::move(p));
+  }
+}
+
+void OmniShellController::OnSplitPaneWebViewFocused(const std::string& tab_id) {
+  OnWebContentsPaneFocused(tab_id);
 }
 
 bool OmniShellController::IsPointInSplitChromeZone(
@@ -1835,7 +2063,7 @@ bool OmniShellController::IsPointInSplitChromeZone(
   if (split_pane_rects_.size() < 2) {
     return false;
   }
-  const int gutter_pad = sticky ? 16 : 8;
+  const int gutter_pad = sticky ? 12 : 6;
   for (const gfx::Rect& gr : split_gutter_rects_) {
     gfx::Rect inflated = gr;
     inflated.Inset(-gutter_pad);
@@ -1850,8 +2078,8 @@ bool OmniShellController::IsPointInSplitChromeZone(
   }
   if (!union_rect.IsEmpty()) {
     const int center_x = union_rect.x() + union_rect.width() / 2;
-    const int half_w = std::min(union_rect.width() / 2, sticky ? 300 : 210);
-    const int dock_top = union_rect.bottom() - (sticky ? 62 : 34);
+    const int half_w = std::min(union_rect.width() / 2, sticky ? 260 : 150);
+    const int dock_top = union_rect.bottom() - (sticky ? 54 : 14);
     const int dock_bottom = union_rect.bottom() + 10;
     if (pt.y() >= dock_top && pt.y() <= dock_bottom &&
         std::abs(pt.x() - center_x) <= half_w) {
@@ -1862,8 +2090,8 @@ bool OmniShellController::IsPointInSplitChromeZone(
   if (!top_edge_hover_ && !top_peek_active_) {
     for (size_t i = 0; i < split_pane_rects_.size(); ++i) {
       const gfx::Rect& pr = split_pane_rects_[i];
-      const int corner_w = std::min(pr.width() / 2, sticky ? 200 : 124);
-      const int corner_h = sticky ? 38 : 24;
+      const int corner_w = std::min(pr.width() / 2, sticky ? 186 : 96);
+      const int corner_h = sticky ? 32 : 12;
       if (pt.x() >= pr.right() - corner_w && pt.x() <= pr.right() + 4 &&
           pt.y() >= pr.y() - 4 && pt.y() <= pr.y() + corner_h) {
         if (out_zone) *out_zone = "pane-header";
@@ -3173,6 +3401,10 @@ void OmniShellController::SyncViewport(const base::DictValue& layout_spec) {
   std::string focus_tab_id = layout_spec.FindString("focusTabId")
                                  ? *layout_spec.FindString("focusTabId")
                                  : "";
+  const std::string* active_split_focus_ptr =
+      layout_spec.FindString("activeSplitFocusTabId");
+  std::string active_split_focus_id =
+      active_split_focus_ptr ? *active_split_focus_ptr : "";
 
   // Protect a freshly adopted foreground target="_blank" tab from being
   // yanked back to the previous tab by an in-flight pre-adoption SyncViewport
@@ -3372,7 +3604,23 @@ void OmniShellController::SyncViewport(const base::DictValue& layout_spec) {
     split_chrome_hover_ = false;
     split_chrome_zone_.clear();
     split_hovered_pane_tab_id_.clear();
-    split_dragging_ = false;
+    split_hover_outside_ticks_ = 0;
+    focused_split_tab_id_.clear();
+  }
+  if (active_panes.size() >= 2) {
+    auto contains_pane = [&](const std::string& id) {
+      if (id.empty()) return false;
+      for (const ParsedPaneReq& pr : active_panes) {
+        if (pr.tab_id == id) return true;
+      }
+      return false;
+    };
+    if (contains_pane(active_split_focus_id)) {
+      focused_split_tab_id_ = active_split_focus_id;
+    } else if (!focused_split_tab_id_.empty() &&
+               !contains_pane(focused_split_tab_id_)) {
+      focused_split_tab_id_.clear();
+    }
   }
 
   bool secondary_changed =
@@ -3494,20 +3742,30 @@ void OmniShellController::SyncViewport(const base::DictValue& layout_spec) {
   const bool shell_modal_active =
       (overlay_active_ && (!peek_visible_ || command_above_peek_)) ||
       studio_active_;
+  const bool top_overlay_now =
+      overlay_active_ || top_peek_active_ || studio_active_ || floating_open_ ||
+      split_chrome_hover_ || split_dragging_ || stage_bounds_.IsEmpty();
   if (shell_modal_active) {
     FocusShellWebView();
   } else if (peek_visible_ && !command_above_peek_ && peek_web_view_) {
     FocusPeekWebView();
-  } else if (preserve_pending_adopted_active) {
-    if (content::WebContents* awc =
-            GetWebContentsForOmniTabId(pending_adopted_tab_id_)) {
-      awc->Focus();
-    }
-  } else if (!focus_tab_id.empty()) {
-    if (content::WebContents* fwc = GetWebContentsForOmniTabId(focus_tab_id)) {
-      fwc->Focus();
+  } else if (!top_overlay_now) {
+    if (preserve_pending_adopted_active) {
+      if (content::WebContents* awc =
+              GetWebContentsForOmniTabId(pending_adopted_tab_id_)) {
+        FocusWebContents(awc);
+      }
+    } else if (!focus_tab_id.empty()) {
+      if (content::WebContents* fwc = GetWebContentsForOmniTabId(focus_tab_id)) {
+        FocusWebContents(fwc);
+      }
+    } else if (active_tab_changed) {
+      if (content::WebContents* active_wc = GetActiveWebContents()) {
+        FocusWebContents(active_wc);
+      }
     }
   }
+  StartOrStopShellOverlayWatchdog();
 }
 
 void OmniShellController::SetOverlayActive(const base::DictValue& payload) {
@@ -3516,22 +3774,32 @@ void OmniShellController::SetOverlayActive(const base::DictValue& payload) {
       studio_active_;
   overlay_active_ = payload.FindBool("active").value_or(false);
   top_peek_active_ = payload.FindBool("topPeek").value_or(false);
+  if (std::optional<bool> peek_focused =
+          payload.FindBool("topPeekInputFocused")) {
+    top_peek_input_focused_ = top_peek_active_ && *peek_focused;
+  } else if (!top_peek_active_) {
+    top_peek_input_focused_ = false;
+  }
   studio_active_ = payload.FindBool("studio").value_or(false);
   command_above_peek_ = payload.FindBool("commandAbovePeek").value_or(false);
   if (!top_peek_active_ && top_edge_hover_) {
     top_edge_hover_ = false;
+    top_peek_input_focused_ = false;
     top_edge_outside_ticks_ = 0;
     top_edge_watchdog_timer_.Stop();
   }
-  if (overlay_active_ || top_peek_active_ || studio_active_) {
+  if (overlay_active_ || top_peek_active_ || studio_active_ ||
+      split_pane_rects_.size() < 2) {
     split_chrome_hover_ = false;
     split_chrome_zone_.clear();
     split_hovered_pane_tab_id_.clear();
+    split_hover_outside_ticks_ = 0;
   } else if (std::optional<bool> sh = payload.FindBool("splitHover")) {
     split_chrome_hover_ = *sh;
     if (!split_chrome_hover_) {
       split_chrome_zone_.clear();
       split_hovered_pane_tab_id_.clear();
+      split_hover_outside_ticks_ = 0;
     }
   }
   UpdateZOrder();
@@ -3544,9 +3812,80 @@ void OmniShellController::SetOverlayActive(const base::DictValue& payload) {
     if (peek_visible_ && !command_above_peek_ && peek_web_view_) {
       FocusPeekWebView();
     } else if (content::WebContents* active_wc = GetActiveWebContents()) {
-      active_wc->Focus();
+      FocusWebContents(active_wc);
     }
   }
+  StartOrStopShellOverlayWatchdog();
+}
+
+base::DictValue OmniShellController::EnsureWebPaneInteractive(
+    const base::DictValue& payload) {
+  base::DictValue res;
+  res.Set("ok", false);
+  if (!active_ || !initialized_ || !browser_view_ ||
+      !browser_view_->GetWidget() || browser_view_->GetWidget()->IsClosed()) {
+    return res;
+  }
+  overlay_active_ = false;
+  top_peek_active_ = false;
+  top_peek_input_focused_ = false;
+  top_edge_hover_ = false;
+  top_edge_outside_ticks_ = 0;
+  top_edge_watchdog_timer_.Stop();
+  studio_active_ = false;
+  split_chrome_hover_ = false;
+  split_chrome_zone_.clear();
+  split_hovered_pane_tab_id_.clear();
+  split_hover_outside_ticks_ = 0;
+  split_dragging_ = false;
+
+  const bool forward_click = payload.FindBool("forwardClick").value_or(false);
+  const bool has_wheel = payload.FindDict("forwardWheel") != nullptr;
+  if (floating_open_) {
+    int pointer_x = sidebar_width_ + 100;
+    if (std::optional<double> cx = payload.FindDouble("clientX")) {
+      pointer_x = static_cast<int>(std::lround(*cx));
+    } else {
+      gfx::Point pt = display::Screen::Get()->GetCursorScreenPoint();
+      views::View::ConvertPointFromScreen(browser_view_, &pt);
+      pointer_x = pt.x();
+    }
+    if (pointer_x > sidebar_width_ + 6 || forward_click || has_wheel) {
+      floating_open_ = false;
+      floating_outside_ticks_ = 0;
+      base::DictValue leave_payload;
+      leave_payload.Set("relX", pointer_x);
+      leave_payload.Set("instant", true);
+      SendOmniCommand("edge-hover-leave", std::move(leave_payload));
+    }
+  }
+
+  UpdateZOrder();
+  browser_view_->GetWidget()->ReorderNativeViews();
+
+  content::WebContents* target_wc = nullptr;
+  if (const std::string* tid = payload.FindString("tabId");
+      tid && !tid->empty()) {
+    target_wc = GetWebContentsForOmniTabId(*tid);
+    if (target_wc && split_pane_rects_.size() >= 2) {
+      const bool in_split = std::find(split_pane_tab_ids_.begin(),
+                                      split_pane_tab_ids_.end(),
+                                      *tid) != split_pane_tab_ids_.end();
+      if (in_split) {
+        focused_split_tab_id_ = *tid;
+      }
+    }
+  }
+  if (!target_wc) {
+    target_wc = GetActiveWebContents();
+  }
+  if (target_wc) {
+    FocusWebContents(target_wc);
+  }
+  StartOrStopShellOverlayWatchdog();
+  res.Set("ok", true);
+  res.Set("focused", target_wc != nullptr);
+  return res;
 }
 
 void OmniShellController::NotifySidebarHoverState(
@@ -3573,13 +3912,22 @@ void OmniShellController::NotifySidebarHoverState(
     auxiliary_sidebar_collapsed_ = sidebar_hidden_;
   }
   if (std::optional<bool> split_hover = payload.FindBool("splitHover")) {
-    split_chrome_hover_ = *split_hover;
-    if (!split_chrome_hover_) {
+    if (split_pane_rects_.size() < 2) {
+      split_chrome_hover_ = false;
       split_chrome_zone_.clear();
       split_hovered_pane_tab_id_.clear();
-    } else if (const std::string* pane_id = payload.FindString("hoveredPaneTabId")) {
-      split_hovered_pane_tab_id_ = *pane_id;
-      split_chrome_zone_ = pane_id->empty() ? "dock" : "pane-header";
+      split_hover_outside_ticks_ = 0;
+    } else {
+      split_chrome_hover_ = *split_hover;
+      if (!split_chrome_hover_) {
+        split_chrome_zone_.clear();
+        split_hovered_pane_tab_id_.clear();
+        split_hover_outside_ticks_ = 0;
+      } else if (const std::string* pane_id =
+                     payload.FindString("hoveredPaneTabId")) {
+        split_hovered_pane_tab_id_ = *pane_id;
+        split_chrome_zone_ = pane_id->empty() ? "dock" : "pane-header";
+      }
     }
   }
   if (std::optional<bool> split_drag = payload.FindBool("splitDragging")) {
@@ -3587,10 +3935,12 @@ void OmniShellController::NotifySidebarHoverState(
   }
   if ((floating_open_ || !sidebar_hidden_) && top_edge_hover_) {
     top_edge_hover_ = false;
+    top_peek_input_focused_ = false;
     top_edge_outside_ticks_ = 0;
     top_edge_watchdog_timer_.Stop();
   }
   UpdateZOrder();
+  StartOrStopShellOverlayWatchdog();
 }
 
 base::DictValue OmniShellController::GetLayerHitTestState() const {
@@ -3600,6 +3950,7 @@ base::DictValue OmniShellController::GetLayerHitTestState() const {
                     : stage_bounds_;
   const bool top_overlay = overlay_active_ || top_peek_active_ ||
                            studio_active_ || floating_open_ ||
+                           split_chrome_hover_ || split_dragging_ ||
                            effective_stage.IsEmpty();
   bool mcv_above_shell = false;
   if (browser_view_ && omni_shell_web_view_ &&
@@ -3616,6 +3967,11 @@ base::DictValue OmniShellController::GetLayerHitTestState() const {
   res.Set("topPeekActive", top_peek_active_);
   res.Set("studioActive", studio_active_);
   res.Set("floatingOpen", floating_open_);
+  res.Set("splitChromeHover", split_chrome_hover_);
+  res.Set("splitDragging", split_dragging_);
+  res.Set("topEdgeHover", top_edge_hover_);
+  res.Set("sidebarHidden", sidebar_hidden_);
+  res.Set("focusedSplitTabId", focused_split_tab_id_);
   res.Set("peekVisible", peek_visible_);
   res.Set("topOverlay", top_overlay);
   res.Set("mcvAboveShell", mcv_above_shell);
@@ -3671,7 +4027,24 @@ void OmniShellController::EmitZoomChangedEvent(content::WebContents* wc,
 
 content::WebContents* OmniShellController::GetActiveWebContents() const {
   if (!browser_view_ || !browser_view_->browser()) return nullptr;
-  return browser_view_->browser()->GetTabStripModel()->GetActiveWebContents();
+  TabStripModel* tsm = browser_view_->browser()->GetTabStripModel();
+  if (!tsm) return nullptr;
+  content::WebContents* primary_wc = tsm->GetActiveWebContents();
+  if (shell_mode_ == ShellMode::kMain && !focused_split_tab_id_.empty() &&
+      !secondary_split_panes_.empty()) {
+    if (content::WebContents* split_wc =
+            GetWebContentsForOmniTabId(focused_split_tab_id_)) {
+      if (split_wc == primary_wc) {
+        return split_wc;
+      }
+      for (const SplitPaneLayoutItem& sec : secondary_split_panes_) {
+        if (sec.wc == split_wc) {
+          return split_wc;
+        }
+      }
+    }
+  }
+  return primary_wc;
 }
 
 std::vector<content::WebContents*>
@@ -4760,6 +5133,358 @@ void OmniShellController::CapturePageSnapshotAsync(
             std::move(cb).Run(std::move(out));
           },
           std::move(callback), std::move(page_url))));
+}
+
+namespace {
+
+constexpr int32_t kOmniControllerIsolatedWorldId =
+    content::ISOLATED_WORLD_ID_CONTENT_END + 2;
+
+struct FullPageCaptureSession
+    : public base::RefCounted<FullPageCaptureSession> {
+  base::WeakPtr<OmniShellController> controller;
+  base::WeakPtr<content::WebContents> wc;
+  base::OnceCallback<void(base::DictValue)> callback;
+  std::string page_url;
+  int orig_x = 0;
+  int orig_y = 0;
+  int scroll_height_css = 0;
+  int client_height_css = 0;
+  int target_height_css = 0;
+  int max_slices = 14;
+  int slice_index = 0;
+  int current_y_css = 0;
+  double scale_y = 1.0;
+  SkBitmap stitched;
+  bool finished = false;
+
+  void RestorePageAndFinish(base::DictValue result) {
+    if (finished) return;
+    finished = true;
+    if (wc && wc->GetPrimaryMainFrame() &&
+        wc->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+      std::string restore_js = base::StringPrintf(
+          "(() => {"
+          "  try {"
+          "    document.querySelectorAll('[data-omni-fullcap-hidden]').forEach((el) => {"
+          "      el.style.visibility = el.dataset.omniFullcapHidden || '';"
+          "      delete el.dataset.omniFullcapHidden;"
+          "    });"
+          "    window.scrollTo({ left: %d, top: %d, behavior: 'instant' });"
+          "  } catch (_e) {"
+          "    try { window.scrollTo(%d, %d); } catch (_e2) {}"
+          "  }"
+          "})();",
+          orig_x, orig_y, orig_x, orig_y);
+      wc->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+          base::UTF8ToUTF16(restore_js), base::DoNothing(),
+          kOmniControllerIsolatedWorldId);
+    }
+    if (callback) {
+      std::move(callback).Run(std::move(result));
+    }
+  }
+
+  void Fail(const std::string& msg) {
+    base::DictValue fail;
+    fail.Set("ok", false);
+    fail.Set("error", msg);
+    RestorePageAndFinish(std::move(fail));
+  }
+
+  void CaptureNextSlice() {
+    if (finished) return;
+    if (!controller || !wc || wc->WasDiscarded() ||
+        !wc->GetPrimaryMainFrame() ||
+        !wc->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+      Fail("Tab navigated or closed during full-page capture");
+      return;
+    }
+    const bool hide_fixed = slice_index > 0;
+    std::string scroll_js = base::StringPrintf(
+        "(() => {"
+        "  if (%s) {"
+        "    for (const el of document.querySelectorAll('*')) {"
+        "      const st = getComputedStyle(el);"
+        "      if ((st.position === 'fixed' || st.position === 'sticky') && !el.hasAttribute('data-omni-fullcap-hidden')) {"
+        "        el.dataset.omniFullcapHidden = el.style.visibility || '';"
+        "        el.style.visibility = 'hidden';"
+        "      }"
+        "    }"
+        "  }"
+        "  try { window.scrollTo({ left: 0, top: %d, behavior: 'instant' }); }"
+        "  catch (_e) { window.scrollTo(0, %d); }"
+        "  return Math.round(window.scrollY || document.documentElement.scrollTop || 0);"
+        "})();",
+        hide_fixed ? "true" : "false", current_y_css, current_y_css);
+
+    scoped_refptr<FullPageCaptureSession> self(this);
+    wc->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+        base::UTF8ToUTF16(scroll_js),
+        base::BindOnce(
+            [](scoped_refptr<FullPageCaptureSession> s, base::Value scrolled) {
+              if (!s || s->finished) return;
+              int actual_y = s->current_y_css;
+              if (scrolled.is_int()) actual_y = scrolled.GetInt();
+              else if (scrolled.is_double()) {
+                actual_y = static_cast<int>(std::lround(scrolled.GetDouble()));
+              }
+              base::SingleThreadTaskRunner::GetCurrentDefault()
+                  ->PostDelayedTask(
+                      FROM_HERE,
+                      base::BindOnce(&FullPageCaptureSession::GrabSurface, s,
+                                     actual_y),
+                      base::Milliseconds(110));
+            },
+            self),
+        kOmniControllerIsolatedWorldId);
+  }
+
+  void GrabSurface(int actual_y_css) {
+    if (finished) return;
+    if (!controller || !wc || wc->WasDiscarded()) {
+      Fail("Tab unavailable during capture");
+      return;
+    }
+    content::RenderWidgetHostView* rwhv = wc->GetRenderWidgetHostView();
+    if (!rwhv) {
+      Fail("Renderer surface unavailable");
+      return;
+    }
+    scoped_refptr<FullPageCaptureSession> self(this);
+    rwhv->CopyFromSurface(
+        gfx::Rect(), gfx::Size(), base::Milliseconds(2500),
+        base::BindPostTaskToCurrentDefault(base::BindOnce(
+            [](scoped_refptr<FullPageCaptureSession> s, int y_css,
+               const content::CopyFromSurfaceResult& result) {
+              if (!s || s->finished) return;
+              if (!result.has_value() || result->bitmap.drawsNothing()) {
+                s->Fail("Failed to capture scroll slice");
+                return;
+              }
+              const SkBitmap& slice = result->bitmap;
+              if (s->slice_index == 0) {
+                s->scale_y = static_cast<double>(slice.height()) /
+                             std::max(1, s->client_height_css);
+                int total_px = std::clamp(
+                    static_cast<int>(
+                        std::lround(s->target_height_css * s->scale_y)),
+                    slice.height(), 24000);
+                s->stitched.allocN32Pixels(slice.width(), total_px, true);
+                s->stitched.eraseColor(SK_ColorBLACK);
+              }
+              SkCanvas canvas(s->stitched);
+              const int dest_y_px = std::clamp(
+                  static_cast<int>(std::lround(y_css * s->scale_y)), 0,
+                  std::max(0, s->stitched.height() - 1));
+              const int remaining_px = s->stitched.height() - dest_y_px;
+              const int copy_h = std::min(slice.height(), remaining_px);
+              if (copy_h > 0) {
+                const int src_y =
+                    (s->slice_index > 0 && remaining_px < slice.height())
+                        ? (slice.height() - remaining_px)
+                        : 0;
+                SkRect src_rect =
+                    SkRect::MakeXYWH(0, src_y, slice.width(), copy_h);
+                SkRect dst_rect =
+                    SkRect::MakeXYWH(0, dest_y_px, slice.width(), copy_h);
+                canvas.drawImageRect(slice.asImage(), src_rect, dst_rect,
+                                     SkSamplingOptions(), nullptr,
+                                     SkCanvas::kStrict_SrcRectConstraint);
+              }
+              ++s->slice_index;
+              const int next_y_css = s->current_y_css + s->client_height_css;
+              if (s->slice_index >= s->max_slices ||
+                  next_y_css >= s->target_height_css ||
+                  dest_y_px + copy_h >= s->stitched.height()) {
+                auto png =
+                    gfx::PNGCodec::EncodeBGRASkBitmap(s->stitched, false);
+                if (!png) {
+                  s->Fail("PNG encode failed for full-page capture");
+                  return;
+                }
+                base::DictValue out;
+                out.Set("ok", true);
+                out.Set("dataUrl",
+                        "data:image/png;base64," + base::Base64Encode(*png));
+                out.Set("width", s->stitched.width());
+                out.Set("height", s->stitched.height());
+                out.Set("url", s->page_url);
+                out.Set("fullPage", true);
+                out.Set("slices", s->slice_index);
+                s->RestorePageAndFinish(std::move(out));
+                return;
+              }
+              s->current_y_css =
+                  std::min(next_y_css,
+                           std::max(0, s->target_height_css -
+                                           s->client_height_css));
+              s->CaptureNextSlice();
+            },
+            self, actual_y_css)));
+  }
+
+ private:
+  friend class base::RefCounted<FullPageCaptureSession>;
+  ~FullPageCaptureSession() = default;
+};
+
+}  // namespace
+
+void OmniShellController::CaptureFullPageSnapshotAsync(
+    const std::string& tab_id,
+    base::OnceCallback<void(base::DictValue)> callback) {
+  content::WebContents* wc = tab_id.empty() ? GetActiveWebContents()
+                                            : GetWebContentsForOmniTabId(tab_id);
+  if (!wc || wc->WasDiscarded() || !wc->GetPrimaryMainFrame() ||
+      !wc->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    base::DictValue fail;
+    fail.Set("ok", false);
+    fail.Set("error", "No live webpage in active tab");
+    std::move(callback).Run(std::move(fail));
+    return;
+  }
+  auto session = base::MakeRefCounted<FullPageCaptureSession>();
+  session->controller = weak_factory_.GetWeakPtr();
+  session->wc = wc->GetWeakPtr();
+  session->callback = std::move(callback);
+  session->page_url = wc->GetVisibleURL().spec();
+
+  static constexpr char16_t kProbeMetricsJs[] = uR"JS(
+    (() => ({
+      scrollHeight: Math.max(document.documentElement?.scrollHeight || 0, document.body?.scrollHeight || 0, window.innerHeight || 0),
+      clientHeight: Math.max(1, window.innerHeight || document.documentElement?.clientHeight || 800),
+      origX: Math.round(window.scrollX || document.documentElement?.scrollLeft || 0),
+      origY: Math.round(window.scrollY || document.documentElement?.scrollTop || 0),
+    }))();
+  )JS";
+  wc->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      kProbeMetricsJs,
+      base::BindOnce(
+          [](scoped_refptr<FullPageCaptureSession> s, base::Value metrics) {
+            if (!s || s->finished) return;
+            const base::DictValue* d = metrics.GetIfDict();
+            if (!d) {
+              s->Fail("Could not read page dimensions");
+              return;
+            }
+            s->scroll_height_css =
+                std::max(1, d->FindInt("scrollHeight").value_or(800));
+            s->client_height_css =
+                std::max(1, d->FindInt("clientHeight").value_or(800));
+            s->orig_x = d->FindInt("origX").value_or(0);
+            s->orig_y = d->FindInt("origY").value_or(0);
+            s->target_height_css = std::min(s->scroll_height_css, 16000);
+            s->current_y_css = 0;
+            s->CaptureNextSlice();
+          },
+          session),
+      kOmniControllerIsolatedWorldId);
+}
+
+void OmniShellController::StartElementCapturePicker(const std::string& tab_id) {
+  content::WebContents* wc = tab_id.empty() ? GetActiveWebContents()
+                                            : GetWebContentsForOmniTabId(tab_id);
+  if (!wc || wc->WasDiscarded()) {
+    return;
+  }
+  overlay_active_ = false;
+  top_peek_active_ = false;
+  top_peek_input_focused_ = false;
+  studio_active_ = false;
+  ClearSplitChromeHover(false);
+  UpdateZOrder();
+  FocusWebContents(wc);
+  OmniTabHelper::CreateForWebContents(wc);
+  OmniTabHelper::FromWebContents(wc)->StartElementCapturePicker();
+}
+
+void OmniShellController::OnElementCapturePicked(
+    const std::string& tab_id,
+    const base::DictValue& rect_payload) {
+  content::WebContents* wc = tab_id.empty() ? GetActiveWebContents()
+                                            : GetWebContentsForOmniTabId(tab_id);
+  if (!wc || wc->WasDiscarded()) {
+    base::DictValue evt;
+    evt.Set("type", "element-capture-ready");
+    evt.Set("tabId", tab_id);
+    evt.Set("ok", false);
+    evt.Set("error", "Tab unavailable");
+    DispatchOmniEvent("arc:tab-event", base::Value(std::move(evt)));
+    return;
+  }
+  content::RenderWidgetHostView* rwhv = wc->GetRenderWidgetHostView();
+  if (!rwhv) {
+    return;
+  }
+  const double rx = rect_payload.FindDouble("x").value_or(0.0);
+  const double ry = rect_payload.FindDouble("y").value_or(0.0);
+  const double rw = rect_payload.FindDouble("width").value_or(0.0);
+  const double rh = rect_payload.FindDouble("height").value_or(0.0);
+  const double dpr =
+      std::clamp(rect_payload.FindDouble("dpr").value_or(1.0), 0.5, 4.0);
+  const std::string label =
+      rect_payload.FindString("label") ? *rect_payload.FindString("label")
+                                       : "element";
+  const std::string page_url =
+      rect_payload.FindString("url") ? *rect_payload.FindString("url")
+                                     : wc->GetVisibleURL().spec();
+  rwhv->CopyFromSurface(
+      gfx::Rect(), gfx::Size(), base::Milliseconds(2500),
+      base::BindPostTaskToCurrentDefault(base::BindOnce(
+          [](base::WeakPtr<OmniShellController> self, std::string tid,
+             std::string url, std::string el_label, double x, double y,
+             double w, double h, double scale,
+             const content::CopyFromSurfaceResult& result) {
+            if (!self) return;
+            base::DictValue evt;
+            evt.Set("type", "element-capture-ready");
+            evt.Set("tabId", tid);
+            evt.Set("url", url);
+            evt.Set("label", el_label);
+            if (!result.has_value() || result->bitmap.drawsNothing()) {
+              evt.Set("ok", false);
+              evt.Set("error", "Failed to capture element bitmap");
+              self->DispatchOmniEvent("arc:tab-event",
+                                      base::Value(std::move(evt)));
+              return;
+            }
+            const SkBitmap& full = result->bitmap;
+            int px = std::clamp(static_cast<int>(std::lround(x * scale)), 0,
+                                std::max(0, full.width() - 1));
+            int py = std::clamp(static_cast<int>(std::lround(y * scale)), 0,
+                                std::max(0, full.height() - 1));
+            int pw = std::clamp(static_cast<int>(std::lround(w * scale)), 1,
+                                std::max(1, full.width() - px));
+            int ph = std::clamp(static_cast<int>(std::lround(h * scale)), 1,
+                                std::max(1, full.height() - py));
+            SkBitmap cropped;
+            if (!full.extractSubset(&cropped,
+                                    SkIRect::MakeXYWH(px, py, pw, ph))) {
+              cropped = full;
+            }
+            {
+              ui::ScopedClipboardWriter scw(ui::ClipboardBuffer::kCopyPaste);
+              scw.WriteImage(cropped);
+            }
+            auto png = gfx::PNGCodec::EncodeBGRASkBitmap(cropped, false);
+            if (!png) {
+              evt.Set("ok", false);
+              evt.Set("error", "PNG encode failed");
+              self->DispatchOmniEvent("arc:tab-event",
+                                      base::Value(std::move(evt)));
+              return;
+            }
+            evt.Set("ok", true);
+            evt.Set("dataUrl",
+                    "data:image/png;base64," + base::Base64Encode(*png));
+            evt.Set("width", cropped.width());
+            evt.Set("height", cropped.height());
+            self->DispatchOmniEvent("arc:tab-event",
+                                    base::Value(std::move(evt)));
+          },
+          weak_factory_.GetWeakPtr(), tab_id, page_url, label, rx, ry, rw, rh,
+          dpr)));
 }
 
 void OmniShellController::OpenNewWorkspaceWindow(

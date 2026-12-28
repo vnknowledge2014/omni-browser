@@ -1695,7 +1695,10 @@
     mruDialog: document.getElementById('mru-switcher-dialog'),
     mruStrip: document.getElementById('mru-switcher-strip'),
     captureDialog: document.getElementById('capture-dialog'),
+    btnCaptureElement: document.getElementById('btn-capture-element'),
+    btnCaptureScrolling: document.getElementById('btn-capture-scrolling'),
     btnCaptureFull: document.getElementById('btn-capture-full'),
+    btnCaptureSavePng: document.getElementById('btn-capture-save-png'),
     btnCaptureToEasel: document.getElementById('btn-capture-to-easel'),
     btnCaptureClose: document.getElementById('btn-capture-close'),
     captureStage: document.getElementById('capture-stage'),
@@ -3220,6 +3223,28 @@
     if (dragTabId && pointerEvent) {
       updateRearrangeDragTarget(pointerEvent.clientX, pointerEvent.clientY);
     }
+    if (api?.getMruSnapshots && splitTabIds.some((id) => !snapshotByTabId.get(id))) {
+      setTimeout(async () => {
+        if (!rearrangeSplitMode) return;
+        try {
+          const freshSnaps = await api.getMruSnapshots(splitTabIds);
+          if (!rearrangeSplitMode || !freshSnaps || typeof freshSnaps !== 'object') return;
+          for (const id of splitTabIds) {
+            const u = freshSnaps[id];
+            if (u) snapshotByTabId.set(id, u);
+          }
+          els.webPanesGrid?.querySelectorAll('.web-pane-card').forEach((card) => {
+            const tid = card.dataset.tabId;
+            const snapImg = card.querySelector('.pane-snapshot-img');
+            const u = snapshotByTabId.get(tid);
+            if (snapImg && u) {
+              snapImg.src = u;
+              snapImg.hidden = false;
+            }
+          });
+        } catch (_err) {}
+      }, 220);
+    }
   }
 
   function updateRearrangeDragTarget(clientX, clientY) {
@@ -3668,7 +3693,7 @@
     return false;
   }
 
-  function pushSidebarHoverMeta() {
+  function pushSidebarHoverMeta(extra = {}) {
     if (!api || IS_LITTLE_ARC || typeof api.notifySidebarHoverState !== 'function') return;
     const sidebarState =
       els.arcWindow?.dataset?.sidebarState || (appState?.sidebarHidden ? 'hidden' : 'anchored');
@@ -3680,6 +3705,7 @@
       sidebarAnimating: els.arcWindow?.dataset?.sidebarAnimating === 'true',
       sidebarWidth: Number(appState?.sidebarWidth) || 244,
       overlayLock: isOverlayLockingFloatingSidebar(),
+      ...extra,
     });
   }
 
@@ -3846,6 +3872,11 @@
       els.peekDialog?.open && (els.cmdDialog?.open || isAnyPopoverOpen())
     );
     const anyTopOverlay = modalOccluded || topPeek || studio;
+    if (splitTabIds.length < 2 || anyTopOverlay) {
+      splitChromeHoverActive = false;
+      hoveredSplitPaneTabId = null;
+      hoveredSplitGutterId = null;
+    }
     const isFloatingOrAnim =
       els.arcWindow?.dataset?.sidebarState === 'floating' ||
       els.arcWindow?.dataset?.sidebarAnimating === 'true';
@@ -3856,9 +3887,10 @@
     await api.setOverlayActive({
       active: modalOccluded,
       topPeek,
+      topPeekInputFocused: Boolean(topPeek && document.activeElement === els.topToolbarUrlInput),
       studio,
       commandAbovePeek,
-      splitHover: Boolean(splitChromeHoverActive),
+      splitHover: Boolean(splitTabIds.length >= 2 && splitChromeHoverActive),
     });
     if (seq !== overlaySyncSeq) return;
 
@@ -4132,6 +4164,14 @@
 
     if (els.splitPaneBar) {
       const hasSplitNow = splitTabIds.length >= 2;
+      if (!hasSplitNow) {
+        splitChromeHoverActive = false;
+        hoveredSplitPaneTabId = null;
+        hoveredSplitGutterId = null;
+        activeGutterDragState = null;
+        if (rearrangeSplitMode) exitSplitRearrangeMode();
+        syncShellOnTopDataset();
+      }
       if (hasSplitNow && lastRenderedSplitCount < 2) {
         clearTimeout(splitJustOpenedTimer);
         els.splitPaneBar.classList.add('split-just-opened');
@@ -4408,6 +4448,7 @@
       splitTree: useZenTreeCss ? SplitEngine.serializeTree(splitTree) : null,
       gutters: windowGutters,
       focusTabId: focusActive ? focusedPaneTabId : null,
+      activeSplitFocusTabId: splitTabIds.length >= 2 ? focusedPaneTabId : null,
       overlayOccluded: occludedNow,
       topPeekActive: topPeekNow,
       studioOccluded: studioNow,
@@ -5190,7 +5231,7 @@
         e.dataTransfer.setData('text/plain', tabId);
         e.dataTransfer.effectAllowed = 'move';
       } catch (_err) {}
-      pushSidebarHoverMeta();
+      pushSidebarHoverMeta({ splitDragging: true });
     });
     el.addEventListener('dragend', () => {
       draggingSidebarTabId = null;
@@ -5198,7 +5239,7 @@
       lastSidebarDragActivityAt = 0;
       el.classList.remove('dragging');
       clearSidebarDropClasses();
-      pushSidebarHoverMeta();
+      pushSidebarHoverMeta({ splitDragging: false });
       if (els.splitDropZones && !els.splitDropZones.hidden) {
         els.splitDropZones.hidden = true;
         els.splitDropZones.querySelectorAll('.split-drop-tile').forEach((t) => t.classList.remove('drag-over'));
@@ -14659,6 +14700,7 @@
     }
     currentCaptureSnap = snap;
     captureCropRect = null;
+    if (els.captureStage) els.captureStage.dataset.fullPage = 'false';
     els.capturePreviewImg.src = snap.dataUrl;
     els.captureSelectionBox.hidden = true;
     if (!els.captureDialog.open) {
@@ -19851,6 +19893,96 @@
       }
       neverListEl.replaceChildren(frag);
     }
+    void renderVaultContactsList();
+  }
+
+  async function renderVaultContactsList() {
+    const listEl = document.getElementById('vault-contacts-list');
+    const countEl = document.getElementById('vault-contacts-count');
+    if (!api?.vaultListContacts || !listEl) return;
+    let contacts = [];
+    try {
+      const res = await api.vaultListContacts();
+      contacts = Array.isArray(res?.contacts) ? res.contacts : [];
+    } catch (_err) {
+      contacts = [];
+    }
+    if (countEl) countEl.textContent = String(contacts.length);
+    const frag = document.createDocumentFragment();
+    if (contacts.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'vault-empty-note';
+      empty.textContent = 'No contact profiles saved yet. Click “+ Add Contact” to autofill shipping & contact forms in one click.';
+      frag.appendChild(empty);
+    } else {
+      for (const c of contacts) {
+        const row = document.createElement('div');
+        row.className = 'vault-item-row';
+        row.dataset.vaultContactId = c.id;
+
+        const main = document.createElement('div');
+        main.className = 'vault-item-main';
+        const title = document.createElement('div');
+        title.className = 'vault-item-title';
+        title.textContent = `${c.label || c.fullName || 'Contact'}${c.isDefault ? ' · Default' : ''}`;
+        const meta = document.createElement('div');
+        meta.className = 'vault-item-meta';
+        meta.textContent = [c.fullName, c.email, c.phone, c.city, c.country].filter(Boolean).join(' • ') || 'Contact profile';
+        main.append(title, meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'vault-item-actions';
+
+        if (focusedPaneTabId && api.vaultFillContactActiveTab) {
+          const fillBtn = document.createElement('button');
+          fillBtn.type = 'button';
+          fillBtn.className = 'vault-mini-btn';
+          fillBtn.textContent = 'Fill';
+          fillBtn.addEventListener('click', async () => {
+            const r = await api.vaultFillContactActiveTab({ tabId: focusedPaneTabId, contactId: c.id });
+            if (r?.ok) showToast(`Filled ${r.filledCount || 0} contact field${r.filledCount === 1 ? '' : 's'}`);
+            else showToast(r?.error || 'Could not autofill contact on this tab');
+          });
+          actions.appendChild(fillBtn);
+        }
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'vault-mini-btn';
+        editBtn.textContent = 'Edit';
+        editBtn.addEventListener('click', () => {
+          const form = document.getElementById('vault-add-contact-form');
+          if (!form) return;
+          form.hidden = false;
+          document.getElementById('vault-contact-edit-id').value = c.id || '';
+          document.getElementById('vault-contact-label').value = c.label || '';
+          document.getElementById('vault-contact-fullname').value = c.fullName || '';
+          document.getElementById('vault-contact-email').value = c.email || '';
+          document.getElementById('vault-contact-phone').value = c.phone || '';
+          document.getElementById('vault-contact-org').value = c.organization || '';
+          document.getElementById('vault-contact-street').value = c.street || '';
+          document.getElementById('vault-contact-city').value = c.city || '';
+          document.getElementById('vault-contact-state').value = c.state || '';
+          document.getElementById('vault-contact-postal').value = c.postalCode || '';
+          document.getElementById('vault-contact-country').value = c.country || '';
+          document.getElementById('vault-contact-default').checked = Boolean(c.isDefault);
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'vault-mini-btn danger';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', async () => {
+          await api.vaultDeleteContact?.(c.id);
+          await renderVaultContactsList();
+        });
+
+        actions.append(editBtn, delBtn);
+        row.append(main, actions);
+        frag.appendChild(row);
+      }
+    }
+    listEl.replaceChildren(frag);
   }
 
   function renderAtcRulesList() {
@@ -21848,6 +21980,53 @@
       if (res?.ok && res.savedPath) {
         showToast(`Exported ${res.count || 0} passwords`);
       }
+    });
+
+    document.getElementById('btn-vault-toggle-add-contact')?.addEventListener('click', () => {
+      const form = document.getElementById('vault-add-contact-form');
+      if (!form) return;
+      const willOpen = form.hidden;
+      if (willOpen) {
+        form.reset();
+        const editId = document.getElementById('vault-contact-edit-id');
+        if (editId) editId.value = '';
+      }
+      form.hidden = !willOpen;
+    });
+    document.getElementById('btn-vault-contact-cancel')?.addEventListener('click', () => {
+      const form = document.getElementById('vault-add-contact-form');
+      if (form) {
+        form.reset();
+        form.hidden = true;
+      }
+    });
+    document.getElementById('vault-add-contact-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const payload = {
+        id: document.getElementById('vault-contact-edit-id')?.value || undefined,
+        label: document.getElementById('vault-contact-label')?.value.trim() || '',
+        fullName: document.getElementById('vault-contact-fullname')?.value.trim() || '',
+        email: document.getElementById('vault-contact-email')?.value.trim() || '',
+        phone: document.getElementById('vault-contact-phone')?.value.trim() || '',
+        organization: document.getElementById('vault-contact-org')?.value.trim() || '',
+        street: document.getElementById('vault-contact-street')?.value.trim() || '',
+        city: document.getElementById('vault-contact-city')?.value.trim() || '',
+        state: document.getElementById('vault-contact-state')?.value.trim() || '',
+        postalCode: document.getElementById('vault-contact-postal')?.value.trim() || '',
+        country: document.getElementById('vault-contact-country')?.value.trim() || '',
+        isDefault: Boolean(document.getElementById('vault-contact-default')?.checked),
+      };
+      const saved = await api?.vaultSaveContact?.(payload);
+      if (!saved?.ok) {
+        showToast(saved?.error || 'Could not save contact profile');
+        return;
+      }
+      e.currentTarget.reset();
+      const editId = document.getElementById('vault-contact-edit-id');
+      if (editId) editId.value = '';
+      e.currentTarget.hidden = true;
+      await renderVaultContactsList();
+      showToast('Saved Encrypted Contact Profile');
     });
 
     // Tab 4: Links & Air Traffic Control
@@ -24217,6 +24396,7 @@
             .forEach((t) => t.classList.remove('drag-over'));
         }
         clearSidebarDropClasses();
+        pushSidebarHoverMeta({ splitDragging: false });
         releasedAny = true;
       }
       if (els.splitGutterHandle?.classList?.contains('dragging')) {
@@ -24248,7 +24428,18 @@
       if (!liveCard) return;
 
       const isUserInput = Boolean(forwardClick || forwardWheel);
+      if (isUserInput && splitChromeHoverActive) {
+        splitChromeHoverActive = false;
+        hoveredSplitPaneTabId = null;
+        hoveredSplitGutterId = null;
+        els.splitPaneBar?.classList.remove('split-chrome-visible');
+        els.webPanesGrid?.querySelectorAll('.zen-pane-header-container.header-visible').forEach((h) => {
+          if (!rearrangeSplitMode) h.classList.remove('header-visible');
+        });
+        syncShellOnTopDataset();
+      }
       if (topEdgePeekOpen && typeof e.clientY === 'number' && e.clientY > 72 && isUserInput) {
+        if (document.activeElement === els.topToolbarUrlInput) els.topToolbarUrlInput.blur();
         setTopEdgePeekOpen(false);
       }
       if (
@@ -24383,6 +24574,9 @@
       },
       { passive: true }
     );
+    els.webPanesGrid?.addEventListener('mousedown', (e) => {
+      healWebPaneHitTestingIfUnoccluded(e, { forwardClick: true });
+    });
     els.webPanesGrid?.addEventListener('click', (e) => {
       healWebPaneHitTestingIfUnoccluded(e, { forwardClick: true });
     });
@@ -24708,18 +24902,53 @@
       }
     });
 
-    // Two-finger horizontal trackpad swipe on Sidebar to switch Spaces (authentic macOS Arc.app gesture)
+    // Smooth inertia-latched two-finger horizontal trackpad swipe on Sidebar to switch Spaces
+    const spaceSwipeState = { accX: 0, locked: false, lastWheelAt: 0, resetTimer: 0 };
+    const clearSpaceSwipeTransform = () => {
+      if (els.sidebarScrollArea) {
+        els.sidebarScrollArea.style.transform = '';
+      }
+    };
     els.sidebar.addEventListener(
       'wheel',
       (e) => {
-        if (Math.abs(e.deltaX) > 28 && Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.6) {
-          const now = Date.now();
-          if (now - lastSwipeSwitchAt < 380) return;
-          const spaces = appState?.spaces || [];
-          if (spaces.length <= 1) return;
+        if (e.ctrlKey) return;
+        const targetEl = e.target instanceof Element ? e.target : null;
+        if (targetEl?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+        let walk = targetEl;
+        while (walk && walk !== els.sidebar) {
+          if (walk.scrollWidth > walk.clientWidth + 4) return;
+          walk = walk.parentElement;
+        }
+        if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.35) return;
+        const now = Date.now();
+        if (now - spaceSwipeState.lastWheelAt > 150) {
+          spaceSwipeState.accX = 0;
+          spaceSwipeState.locked = false;
+        }
+        spaceSwipeState.lastWheelAt = now;
+        clearTimeout(spaceSwipeState.resetTimer);
+        spaceSwipeState.resetTimer = setTimeout(() => {
+          spaceSwipeState.accX = 0;
+          spaceSwipeState.locked = false;
+          clearSpaceSwipeTransform();
+        }, 170);
+        if (spaceSwipeState.locked) return;
+        const spaces = appState?.spaces || [];
+        if (spaces.length <= 1) return;
+        spaceSwipeState.accX += e.deltaX;
+        const motionTier = typeof getEffectiveMotionTier === 'function' ? getEffectiveMotionTier() : 'standard';
+        if (els.sidebarScrollArea && motionTier !== 'lite') {
+          const offset = Math.max(-22, Math.min(22, -spaceSwipeState.accX * 0.28));
+          els.sidebarScrollArea.style.transform = `translateX(${offset.toFixed(1)}px)`;
+        }
+        if (Math.abs(spaceSwipeState.accX) >= 48 || Math.abs(e.deltaX) >= 32) {
           const curIdx = spaces.findIndex((s) => s.id === appState.activeSpaceId);
-          const dir = e.deltaX > 0 ? 1 : -1;
+          const dir = spaceSwipeState.accX > 0 ? 1 : -1;
           const nextIdx = Math.max(0, Math.min(spaces.length - 1, curIdx + dir));
+          spaceSwipeState.locked = true;
+          spaceSwipeState.accX = 0;
+          clearSpaceSwipeTransform();
           if (nextIdx !== curIdx) {
             lastSwipeSwitchAt = now;
             switchSpace(spaces[nextIdx].id);
@@ -26148,6 +26377,12 @@
     });
 
     // Top Developer Toolbar (⌘⇧D), Reader / Mobile Lite & Webpage Inspector (⌥⌘I)
+    els.topToolbarUrlInput?.addEventListener('focus', () => {
+      void refreshOverlayState();
+    });
+    els.topToolbarUrlInput?.addEventListener('blur', () => {
+      void refreshOverlayState();
+    });
     els.topToolbarUrlInput?.addEventListener('input', () => {
       scheduleSpeculativePreconnect(els.topToolbarUrlInput.value);
     });
@@ -26357,7 +26592,10 @@
         opt.addEventListener('click', async () => {
           const preset = opt.dataset.splitPreset;
           await closeTopLayer(pop);
+          splitChromeHoverActive = false;
+          hoveredSplitPaneTabId = null;
           if (preset) setActiveSplitGridType(preset);
+          await refreshOverlayState();
         });
       });
     }
@@ -26432,8 +26670,10 @@
         const droppedId = resolveDraggedSidebarTabId(e);
         draggingSidebarTabId = null;
         draggingFavoriteTabId = null;
+        lastSidebarDragActivityAt = 0;
         els.splitDropZones.hidden = true;
         hideSplitDropPreview();
+        pushSidebarHoverMeta({ splitDragging: false });
         if (!droppedId) {
           refreshOverlayState();
           return;
@@ -26449,7 +26689,7 @@
           return;
         }
         const nextMode = side === 'top' || side === 'bottom' ? 'hsep' : 'vsep';
-        const baseSeed = splitTabIds.filter((id) => id !== droppedId).slice(0, 3);
+        const baseSeed = splitTabIds.filter((id) => id !== droppedId);
         const seedIds = baseSeed.length > 0 ? baseSeed : [baseId];
         splitTabsIntoGroup([...seedIds, droppedId], splitGridType || nextMode, {
           focusTabId: droppedId,
@@ -26516,6 +26756,51 @@
     }
 
     els.btnCaptureClose?.addEventListener('click', () => closeTopLayer(els.captureDialog));
+    els.btnCaptureElement?.addEventListener('click', async () => {
+      if (!api?.startElementCapture || !focusedPaneTabId) return;
+      await closeTopLayer(els.captureDialog);
+      await refreshOverlayState();
+      await api.startElementCapture(focusedPaneTabId);
+      showToast('Hover any element and click to capture (Esc to cancel)');
+    });
+    els.btnCaptureScrolling?.addEventListener('click', async () => {
+      if (!api?.captureFullPageSnapshot || !focusedPaneTabId) return;
+      if (els.btnCaptureScrolling) els.btnCaptureScrolling.disabled = true;
+      showToast('Capturing full scrolling page…');
+      try {
+        const snap = await api.captureFullPageSnapshot(focusedPaneTabId);
+        if (!snap?.ok || !snap.dataUrl) {
+          showToast(snap?.error || 'Could not capture full scrolling page');
+          return;
+        }
+        currentCaptureSnap = snap;
+        captureCropRect = null;
+        if (els.captureStage) els.captureStage.dataset.fullPage = 'true';
+        els.capturePreviewImg.src = snap.dataUrl;
+        els.captureSelectionBox.hidden = true;
+        showToast(`Captured ${snap.width}×${snap.height}px (${snap.slices || 1} slice${snap.slices === 1 ? '' : 's'})`);
+      } finally {
+        if (els.btnCaptureScrolling) els.btnCaptureScrolling.disabled = false;
+      }
+    });
+    els.btnCaptureSavePng?.addEventListener('click', async () => {
+      if (!currentCaptureSnap || !api?.saveCapturePng) return;
+      let targetUrl = currentCaptureSnap.dataUrl;
+      if (captureCropRect && captureCropRect.width >= 12 && captureCropRect.height >= 12) {
+        const cropped = await api?.cropAndCopyCapture?.({
+          dataUrl: currentCaptureSnap.dataUrl,
+          crop: captureCropRect,
+        });
+        if (cropped?.ok && cropped.croppedDataUrl) targetUrl = cropped.croppedDataUrl;
+      }
+      const saved = await api.saveCapturePng({
+        dataUrl: targetUrl,
+        host: cleanHostname(currentCaptureSnap.url || 'page'),
+        label: currentCaptureSnap.label || '',
+      });
+      if (saved?.ok) showToast(`Saved ${saved.filename || 'capture.png'} to Downloads`);
+      else showToast(saved?.error || 'Failed to save PNG');
+    });
     els.btnCaptureFull?.addEventListener('click', async () => {
       if (!currentCaptureSnap) return;
       const res = await api?.cropAndCopyCapture({
@@ -27809,6 +28094,36 @@
             void loadAndRenderAdblockSettings();
           }
           showToast(evt.rule ? `Blocked: ${evt.rule}` : `Zapped ${evt.selector}`);
+          return;
+        }
+
+        if (evt.type === 'element-capture-canceled') {
+          showToast('Element capture canceled');
+          return;
+        }
+
+        if (evt.type === 'element-capture-ready') {
+          if (!evt.ok || !evt.dataUrl) {
+            showToast(evt.error || 'Failed to capture element');
+            return;
+          }
+          currentCaptureSnap = {
+            ok: true,
+            dataUrl: evt.dataUrl,
+            width: evt.width,
+            height: evt.height,
+            url: evt.url || '',
+            label: evt.label || 'element',
+          };
+          captureCropRect = null;
+          if (els.captureStage) els.captureStage.dataset.fullPage = 'false';
+          if (els.capturePreviewImg) els.capturePreviewImg.src = evt.dataUrl;
+          if (els.captureSelectionBox) els.captureSelectionBox.hidden = true;
+          if (els.captureDialog && !els.captureDialog.open) {
+            els.captureDialog.showModal();
+          }
+          void refreshOverlayState();
+          showToast(`Captured ${evt.label || 'element'} & copied to Clipboard`);
           return;
         }
 

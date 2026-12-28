@@ -3640,6 +3640,57 @@
       document.addEventListener('pointerdown', dismissOverlaysFromStage, { passive: true });
       document.addEventListener('wheel', dismissOverlaysFromStage, { passive: true });
 
+      // Smooth inertia-latched two-finger horizontal trackpad swipe on Workspace sidebar to switch Spaces
+      const wsSpaceSwipe = { accX: 0, locked: false, lastWheelAt: 0, resetTimer: 0 };
+      const wsScrollEl = document.querySelector('#arc-sidebar .sidebar-scroll') || arcSidebar;
+      arcSidebar?.addEventListener(
+        'wheel',
+        (e) => {
+          if (e.ctrlKey) return;
+          const targetEl = e.target instanceof Element ? e.target : null;
+          if (targetEl?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+          let walk = targetEl;
+          while (walk && walk !== arcSidebar) {
+            if (walk.scrollWidth > walk.clientWidth + 4) return;
+            walk = walk.parentElement;
+          }
+          if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.35) return;
+          const now = Date.now();
+          if (now - wsSpaceSwipe.lastWheelAt > 150) {
+            wsSpaceSwipe.accX = 0;
+            wsSpaceSwipe.locked = false;
+          }
+          wsSpaceSwipe.lastWheelAt = now;
+          clearTimeout(wsSpaceSwipe.resetTimer);
+          wsSpaceSwipe.resetTimer = setTimeout(() => {
+            wsSpaceSwipe.accX = 0;
+            wsSpaceSwipe.locked = false;
+            if (wsScrollEl) wsScrollEl.style.transform = '';
+          }, 170);
+          if (wsSpaceSwipe.locked) return;
+          const spaces = Array.isArray(state?.spaces) ? state.spaces : [];
+          if (spaces.length <= 1) return;
+          wsSpaceSwipe.accX += e.deltaX;
+          if (wsScrollEl && document.documentElement.dataset.motionTier !== 'lite') {
+            const offset = Math.max(-20, Math.min(20, -wsSpaceSwipe.accX * 0.28));
+            wsScrollEl.style.transform = `translateX(${offset.toFixed(1)}px)`;
+          }
+          if (Math.abs(wsSpaceSwipe.accX) >= 48 || Math.abs(e.deltaX) >= 32) {
+            const curId = currentSpaceId();
+            const curIdx = spaces.findIndex((s) => s.id === curId);
+            const dir = wsSpaceSwipe.accX > 0 ? 1 : -1;
+            const nextIdx = Math.max(0, Math.min(spaces.length - 1, curIdx + dir));
+            wsSpaceSwipe.locked = true;
+            wsSpaceSwipe.accX = 0;
+            if (wsScrollEl) wsScrollEl.style.transform = '';
+            if (nextIdx !== curIdx && spaces[nextIdx]?.id) {
+              act('switch-space', { spaceId: spaces[nextIdx].id });
+            }
+          }
+        },
+        { passive: true }
+      );
+
       act('get-state');
     })();
   </script>

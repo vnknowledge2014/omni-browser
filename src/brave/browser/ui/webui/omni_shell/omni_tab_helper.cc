@@ -1324,6 +1324,7 @@ void OmniTabHelper::DidFinishNavigation(
     last_favicon_is_dynamic_ = false;
     last_favicon_pixel_size_ = 0;
     selection_ai_installed_ = false;
+    contact_autofill_installed_ = false;
   }
   EmitTabState();
   ApplyBoostNow();
@@ -1411,10 +1412,12 @@ void OmniTabHelper::DOMContentLoaded(
     ApplyBoostNow();
     ApplyUserCosmeticRulesNow();
     InstallSelectionAiToolbar();
+    InstallContactAutofill();
   } else if (render_frame_host->GetMainFrame() ==
              web_contents()->GetPrimaryMainFrame()) {
     ApplyUserCosmeticRulesToFrame(render_frame_host);
     InstallSelectionAiToolbarInFrame(render_frame_host);
+    InstallContactAutofillInFrame(render_frame_host);
   }
 }
 
@@ -1423,6 +1426,7 @@ void OmniTabHelper::DocumentOnLoadCompletedInPrimaryMainFrame() {
   ApplyBoostNow();
   ApplyUserCosmeticRulesNow();
   InstallSelectionAiToolbar();
+  InstallContactAutofill();
 }
 
 void OmniTabHelper::DidFinishLoad(content::RenderFrameHost* render_frame_host,
@@ -1435,11 +1439,13 @@ void OmniTabHelper::DidFinishLoad(content::RenderFrameHost* render_frame_host,
     ApplyBoostNow();
     ApplyUserCosmeticRulesNow();
     InstallSelectionAiToolbar();
+    InstallContactAutofill();
     EmitTabState();
   } else if (render_frame_host->GetMainFrame() ==
              web_contents()->GetPrimaryMainFrame()) {
     ApplyUserCosmeticRulesToFrame(render_frame_host);
     InstallSelectionAiToolbarInFrame(render_frame_host);
+    InstallContactAutofillInFrame(render_frame_host);
   }
 }
 
@@ -1638,6 +1644,16 @@ void OmniTabHelper::DidGetUserInteraction(const blink::WebInputEvent& event) {
   }
 }
 
+void OmniTabHelper::OnWebContentsFocused(
+    content::RenderWidgetHost* render_widget_host) {
+  if (!web_contents() || omni_tab_id_.empty()) {
+    return;
+  }
+  if (OmniShellHost* host = FindOmniShellHostForWebContents(web_contents())) {
+    host->OnWebContentsPaneFocused(omni_tab_id_);
+  }
+}
+
 void OmniTabHelper::OnDidAddMessageToConsole(
     content::RenderFrameHost* source_frame,
     blink::mojom::ConsoleMessageLevel log_level,
@@ -1700,6 +1716,14 @@ void OmniTabHelper::OnDidAddMessageToConsole(
       source_frame->ExecuteJavaScriptInIsolatedWorld(
           base::UTF8ToUTF16(clear_js), base::DoNothing(), kOmniIsolatedWorldId);
     }
+    return;
+  }
+  if (*bridge == "element-capture") {
+    HandleElementCapturePayload(*payload);
+    return;
+  }
+  if (*bridge == "contact-autofill") {
+    HandleContactAutofillPayload(source_frame, *payload);
     return;
   }
   if (*bridge == "zap") {
@@ -2765,6 +2789,466 @@ void OmniTabHelper::DeliverSelectionAiResult(const std::string& req_id,
                                                 kOmniIsolatedWorldId);
         }
       });
+}
+
+void OmniTabHelper::StartElementCapturePicker() {
+  if (!web_contents() || !web_contents()->GetPrimaryMainFrame() ||
+      !web_contents()->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    return;
+  }
+  static constexpr char16_t kElemCapScript[] = uR"JS(
+    (() => {
+      if (window.__omniElemCapCleanup) {
+        try { window.__omniElemCapCleanup(); } catch (_e) {}
+      }
+      const BRIDGE_TOKEN = String(window.__omniBridgeToken || '');
+      const emit = (payload) => {
+        try {
+          console.debug('__OMNI_ISOLATED_BRIDGE__:' + JSON.stringify({
+            bridge: 'element-capture',
+            token: BRIDGE_TOKEN,
+            payload
+          }));
+        } catch (_e) {}
+      };
+      const ring = document.createElement('div');
+      ring.id = '__omni_elem_cap_ring__';
+      ring.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #60a5fa;background:rgba(96,165,250,0.14);border-radius:6px;box-shadow:0 0 0 1px rgba(15,23,42,0.5);display:none;';
+      document.documentElement.appendChild(ring);
+
+      const hudHost = document.createElement('div');
+      hudHost.id = '__omni_elem_cap_hud__';
+      hudHost.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
+      document.documentElement.appendChild(hudHost);
+      const shadow = hudHost.attachShadow({ mode: 'closed' });
+      const pill = document.createElement('div');
+      pill.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);padding:6px 13px;border-radius:999px;background:rgba(15,19,30,0.94);color:#f8fafc;border:1px solid rgba(96,165,250,0.55);font:600 12px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;box-shadow:0 12px 30px rgba(0,0,0,0.48);white-space:nowrap;';
+      pill.textContent = 'Hover any element to capture • Click to snapshot • Esc to cancel';
+      shadow.appendChild(pill);
+
+      const describeEl = (el) => {
+        if (!el || !el.tagName) return 'element';
+        let label = el.tagName.toLowerCase();
+        if (el.id && typeof el.id === 'string') label += '#' + el.id.slice(0, 24);
+        else if (typeof el.className === 'string' && el.className.trim()) {
+          const cls = el.className.trim().split(/\s+/)[0];
+          if (cls) label += '.' + cls.slice(0, 24);
+        }
+        return label;
+      };
+
+      const cleanup = () => {
+        ring.remove();
+        hudHost.remove();
+        document.removeEventListener('mousemove', onMove, true);
+        document.removeEventListener('click', onClick, true);
+        document.removeEventListener('keydown', onKey, true);
+        window.__omniElemCapCleanup = null;
+      };
+      window.__omniElemCapCleanup = cleanup;
+
+      const onMove = (e) => {
+        const t = document.elementFromPoint(e.clientX, e.clientY);
+        if (!t || t === document.documentElement || t === document.body || t === ring || t === hudHost) {
+          ring.style.display = 'none';
+          return;
+        }
+        const r = t.getBoundingClientRect();
+        ring.style.display = 'block';
+        ring.style.left = r.left + 'px';
+        ring.style.top = r.top + 'px';
+        ring.style.width = r.width + 'px';
+        ring.style.height = r.height + 'px';
+        pill.textContent = describeEl(t) + '  ' + Math.round(r.width) + '×' + Math.round(r.height) + '  • Click to capture • Esc to cancel';
+      };
+
+      const onClick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const t = document.elementFromPoint(e.clientX, e.clientY);
+        if (!t || t === document.documentElement || t === document.body) {
+          cleanup();
+          emit({ canceled: true });
+          return;
+        }
+        const r = t.getBoundingClientRect();
+        const label = describeEl(t);
+        const payload = {
+          reqId: 'ecap_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+          x: Math.max(0, r.left),
+          y: Math.max(0, r.top),
+          width: Math.max(2, r.width),
+          height: Math.max(2, r.height),
+          dpr: window.devicePixelRatio || 1,
+          label,
+          url: location.href
+        };
+        cleanup();
+        requestAnimationFrame(() => requestAnimationFrame(() => emit(payload)));
+      };
+
+      const onKey = (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          cleanup();
+          emit({ canceled: true });
+        }
+      };
+
+      document.addEventListener('mousemove', onMove, true);
+      document.addEventListener('click', onClick, true);
+      document.addEventListener('keydown', onKey, true);
+    })();
+  )JS";
+  std::u16string full_script =
+      base::UTF8ToUTF16("window.__omniBridgeToken=" +
+                        JsStringLiteral(bridge_token_) + ";\n") +
+      std::u16string(kElemCapScript);
+  web_contents()->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
+      full_script, base::DoNothing(), kOmniIsolatedWorldId);
+}
+
+void OmniTabHelper::HandleElementCapturePayload(
+    const base::DictValue& payload) {
+  if (!web_contents()) return;
+  OmniShellHost* host = FindOmniShellHostForWebContents(web_contents());
+  if (!host) return;
+  if (payload.FindBool("canceled").value_or(false)) {
+    base::DictValue evt;
+    evt.Set("type", "element-capture-canceled");
+    evt.Set("tabId", EffectiveTabId());
+    host->DispatchOmniEvent("arc:tab-event", base::Value(std::move(evt)));
+    return;
+  }
+  const std::string* req_id = payload.FindString("reqId");
+  if (!MarkBridgeRequestHandled(req_id ? *req_id : "")) {
+    return;
+  }
+  host->OnElementCapturePicked(EffectiveTabId(), payload);
+}
+
+void OmniTabHelper::InstallContactAutofill() {
+  if (!web_contents() || !web_contents()->GetPrimaryMainFrame() ||
+      !web_contents()->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+    return;
+  }
+  Profile* prof =
+      Profile::FromBrowserContext(web_contents()->GetBrowserContext());
+  if (!prof || prof->IsOffTheRecord() || prof->IsTor()) {
+    contact_autofill_installed_ = false;
+    return;
+  }
+  const GURL& url = web_contents()->GetLastCommittedURL();
+  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() ||
+      IsSensitiveAuthHost(url)) {
+    contact_autofill_installed_ = false;
+    return;
+  }
+  base::DictValue cached =
+      OmniStateStore::GetInstance()->GetCachedStateSnapshot();
+  if (const base::DictValue* settings = cached.FindDict("settings")) {
+    if (!settings->FindBool("autoFillCredentials").value_or(true)) {
+      contact_autofill_installed_ = false;
+      return;
+    }
+  }
+  contact_autofill_installed_ = true;
+  web_contents()->GetPrimaryMainFrame()->ForEachRenderFrameHost(
+      [this](content::RenderFrameHost* rfh) {
+        InstallContactAutofillInFrame(rfh);
+      });
+}
+
+void OmniTabHelper::InstallContactAutofillInFrame(
+    content::RenderFrameHost* rfh) {
+  if (!rfh || !rfh->IsRenderFrameLive() || !web_contents()) {
+    return;
+  }
+  Profile* prof =
+      Profile::FromBrowserContext(web_contents()->GetBrowserContext());
+  if (!prof || prof->IsOffTheRecord() || prof->IsTor()) {
+    return;
+  }
+  const GURL& main_url = web_contents()->GetLastCommittedURL();
+  if (!main_url.is_valid() || !main_url.SchemeIsHTTPOrHTTPS() ||
+      IsSensitiveAuthHost(main_url)) {
+    return;
+  }
+  static constexpr char16_t kContactAutofillJs[] = uR"JS(
+    (() => {
+      if (window.__omniContactAfInstalled) return;
+      window.__omniContactAfInstalled = true;
+      const BRIDGE_TOKEN = String(window.__omniBridgeToken || '');
+      const emit = (payload) => {
+        try {
+          console.debug('__OMNI_ISOLATED_BRIDGE__:' + JSON.stringify({
+            bridge: 'contact-autofill',
+            token: BRIDGE_TOKEN,
+            payload
+          }));
+        } catch (_e) {}
+      };
+      let hostEl = null;
+      let activeEl = null;
+      let activeReqId = '';
+      const closePill = () => {
+        activeReqId = '';
+        if (hostEl) { hostEl.remove(); hostEl = null; }
+      };
+      const classifyField = (el) => {
+        if (!el || el.disabled || el.readOnly) return '';
+        const tag = (el.tagName || '').toUpperCase();
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') return '';
+        const type = String(el.type || 'text').toLowerCase();
+        if (tag === 'INPUT' && !['text', 'email', 'tel', 'search', ''].includes(type)) return '';
+        const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+        if (ac.includes('cc-') || ac.includes('password') || ac.includes('one-time')) return '';
+        if (ac.includes('given-name') || ac.includes('family-name') || ac === 'name' ||
+            ac.includes('email') || ac.includes('tel') || ac.includes('organization') ||
+            ac.includes('street-address') || ac.includes('address-line') ||
+            ac.includes('address-level') || ac.includes('postal-code') || ac.includes('country')) {
+          return ac;
+        }
+        const labelTxt = el.id ? (document.querySelector('label[for="' + CSS.escape(el.id) + '"]')?.textContent || '') : '';
+        const hint = (
+          String(el.name || '') + ' ' + String(el.id || '') + ' ' +
+          String(el.placeholder || '') + ' ' + String(el.getAttribute('aria-label') || '') + ' ' + labelTxt
+        ).toLowerCase();
+        if (/\b(card|cvv|cvc|iban|ssn|password|passcode|otp)\b/.test(hint)) return '';
+        if (type === 'email' || /\be-?mail\b/.test(hint)) return 'email';
+        if (type === 'tel' || /\b(phone|mobile|telephone|tel)\b/.test(hint)) return 'tel';
+        if (/\b(first[_ -]?name|fname|given[_ -]?name|last[_ -]?name|lname|family[_ -]?name|full[_ -]?name|your[_ -]?name|recipient|contact[_ -]?name)\b/.test(hint)) return 'name';
+        if (/\b(street|address|addr|postal|zip[_ -]?code|postcode|city|town|province|country|company|organization)\b/.test(hint)) return 'address';
+        return '';
+      };
+
+      window.__omniContactAutofillOffer = (reqId, items) => {
+        if (!reqId || reqId !== activeReqId || !activeEl || !Array.isArray(items) || !items.length) return;
+        closePill();
+        const r = activeEl.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return;
+        hostEl = document.createElement('div');
+        hostEl.setAttribute('data-omni-contact-autofill', '1');
+        hostEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483645;';
+        document.documentElement.appendChild(hostEl);
+        const shadow = hostEl.attachShadow({ mode: 'closed' });
+        const st = document.createElement('style');
+        st.textContent = [
+          ':host{all:initial;}',
+          '.menu{position:fixed;pointer-events:auto;min-width:220px;max-width:310px;padding:4px;border-radius:10px;',
+          '  background:rgba(19,21,28,0.96);backdrop-filter:blur(16px);border:1px solid rgba(125,156,255,0.42);',
+          '  box-shadow:0 14px 36px rgba(0,0,0,0.48);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;}',
+          '.btn{width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:0;background:transparent;',
+          '  color:#f1f5f9;border-radius:7px;padding:6px 9px;cursor:pointer;text-align:left;}',
+          '.btn:hover{background:rgba(125,156,255,0.2);}',
+          '.t{font-size:12px;font-weight:600;}',
+          '.s{font-size:11px;color:#94a3b8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}'
+        ].join('\n');
+        shadow.appendChild(st);
+        const menu = document.createElement('div');
+        menu.className = 'menu';
+        const topPx = Math.min(r.bottom + 4, Math.max(8, window.innerHeight - 140));
+        const leftPx = Math.min(Math.max(8, r.left), Math.max(8, window.innerWidth - 260));
+        menu.style.top = Math.round(topPx) + 'px';
+        menu.style.left = Math.round(leftPx) + 'px';
+        for (const item of items.slice(0, 4)) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn';
+          const t = document.createElement('span');
+          t.className = 't';
+          t.textContent = 'Fill Contact: ' + (item.label || item.fullName || 'Profile');
+          const s = document.createElement('span');
+          s.className = 's';
+          s.textContent = item.preview || item.email || item.fullName || '';
+          btn.append(t, s);
+          btn.addEventListener('mousedown', (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            emit({
+              kind: 'fill',
+              reqId: 'cfill_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+              contactId: String(item.id || '')
+            });
+            closePill();
+          });
+          menu.appendChild(btn);
+        }
+        shadow.appendChild(menu);
+      };
+
+      window.addEventListener('focusin', (e) => {
+        const el = e.target;
+        const kind = classifyField(el);
+        if (!kind) { closePill(); return; }
+        activeEl = el;
+        activeReqId = 'cq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+        emit({ kind: 'query', reqId: activeReqId, fieldType: kind });
+      }, true);
+      window.addEventListener('mousedown', (e) => {
+        if (hostEl && (e.target === hostEl || (typeof e.composedPath === 'function' && e.composedPath().includes(hostEl)))) return;
+        if (activeEl && e.target === activeEl) return;
+        closePill();
+      }, true);
+      window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePill(); }, true);
+      window.addEventListener('scroll', closePill, { capture: true, passive: true });
+    })();
+  )JS";
+  std::u16string full_script =
+      base::UTF8ToUTF16("window.__omniBridgeToken=" +
+                        JsStringLiteral(bridge_token_) + ";\n") +
+      std::u16string(kContactAutofillJs);
+  rfh->ExecuteJavaScriptInIsolatedWorld(full_script, base::DoNothing(),
+                                        kOmniIsolatedWorldId);
+}
+
+void OmniTabHelper::FillContactInFrame(content::RenderFrameHost* rfh,
+                                       const base::DictValue& contact) {
+  if (!rfh || !rfh->IsRenderFrameLive()) return;
+  std::string contact_json;
+  base::JSONWriter::Write(contact, &contact_json);
+  std::string js = base::StringPrintf(
+      "(() => {"
+      "  const c = %s;"
+      "  const setVal = (el, val) => {"
+      "    if (!el || !val) return false;"
+      "    const tag = (el.tagName || '').toUpperCase();"
+      "    if (tag === 'SELECT') {"
+      "      const needle = String(val).trim().toLowerCase();"
+      "      const opt = Array.from(el.options).find((o) => o.value.toLowerCase() === needle || o.text.trim().toLowerCase() === needle || o.text.trim().toLowerCase().includes(needle));"
+      "      if (!opt) return false;"
+      "      el.value = opt.value;"
+      "      el.dispatchEvent(new Event('input', { bubbles: true }));"
+      "      el.dispatchEvent(new Event('change', { bubbles: true }));"
+      "      return true;"
+      "    }"
+      "    const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;"
+      "    const desc = Object.getOwnPropertyDescriptor(proto, 'value');"
+      "    if (desc && desc.set) desc.set.call(el, String(val)); else el.value = String(val);"
+      "    el.dispatchEvent(new Event('input', { bubbles: true }));"
+      "    el.dispatchEvent(new Event('change', { bubbles: true }));"
+      "    return true;"
+      "  };"
+      "  const isVisible = (el) => {"
+      "    if (!el || el.disabled || el.readOnly) return false;"
+      "    const st = getComputedStyle(el);"
+      "    if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') === 0) return false;"
+      "    return el.offsetParent !== null || st.position === 'fixed';"
+      "  };"
+      "  let filled = 0;"
+      "  for (const el of document.querySelectorAll('input, textarea, select')) {"
+      "    if (!isVisible(el)) continue;"
+      "    const tag = (el.tagName || '').toUpperCase();"
+      "    const type = String(el.type || 'text').toLowerCase();"
+      "    if (tag === 'INPUT' && ['password', 'hidden', 'checkbox', 'radio', 'file', 'submit', 'button'].includes(type)) continue;"
+      "    const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();"
+      "    if (ac.includes('cc-') || ac.includes('one-time')) continue;"
+      "    const labelTxt = el.id ? (document.querySelector('label[for=\"' + CSS.escape(el.id) + '\"]')?.textContent || '') : '';"
+      "    const hint = (String(el.name || '') + ' ' + String(el.id || '') + ' ' + String(el.placeholder || '') + ' ' + String(el.getAttribute('aria-label') || '') + ' ' + labelTxt).toLowerCase();"
+      "    let v = '';"
+      "    if (ac.includes('given-name') || /\\b(first[_ -]?name|fname|given[_ -]?name)\\b/.test(hint)) v = c.firstName || c.fullName;"
+      "    else if (ac.includes('family-name') || /\\b(last[_ -]?name|lname|family[_ -]?name|surname)\\b/.test(hint)) v = c.lastName;"
+      "    else if (ac === 'name' || /\\b(full[_ -]?name|your[_ -]?name|recipient|contact[_ -]?name)\\b/.test(hint)) v = c.fullName;"
+      "    else if (ac.includes('email') || type === 'email' || /\\be-?mail\\b/.test(hint)) v = c.email;"
+      "    else if (ac.includes('tel') || type === 'tel' || /\\b(phone|mobile|telephone|tel)\\b/.test(hint)) v = c.phone;"
+      "    else if (ac.includes('organization') || /\\b(company|organization|org)\\b/.test(hint)) v = c.organization;"
+      "    else if (ac.includes('street-address') || ac.includes('address-line1') || /\\b(street|address[_ -]?line[_ -]?1|shipping[_ -]?address|address)\\b/.test(hint)) v = c.street;"
+      "    else if (ac.includes('address-level2') || /\\b(city|town)\\b/.test(hint)) v = c.city;"
+      "    else if (ac.includes('address-level1') || /\\b(state|province|region)\\b/.test(hint)) v = c.state;"
+      "    else if (ac.includes('postal-code') || /\\b(postal|zip[_ -]?code|postcode|zip)\\b/.test(hint)) v = c.postalCode;"
+      "    else if (ac.includes('country') || /\\bcountry\\b/.test(hint)) v = c.country;"
+      "    if (v && setVal(el, v)) filled += 1;"
+      "  }"
+      "  return filled;"
+      "})();",
+      contact_json.c_str());
+  rfh->ExecuteJavaScriptInIsolatedWorld(base::UTF8ToUTF16(js),
+                                        base::DoNothing(),
+                                        kOmniIsolatedWorldId);
+}
+
+void OmniTabHelper::HandleContactAutofillPayload(
+    content::RenderFrameHost* source_frame,
+    const base::DictValue& payload) {
+  if (!web_contents() || !source_frame || !source_frame->IsRenderFrameLive()) {
+    return;
+  }
+  Profile* prof =
+      Profile::FromBrowserContext(web_contents()->GetBrowserContext());
+  if (!prof || prof->IsOffTheRecord() || prof->IsTor()) {
+    return;
+  }
+  const std::string* req_id = payload.FindString("reqId");
+  if (!MarkBridgeRequestHandled(req_id ? *req_id : "")) {
+    return;
+  }
+  const std::string* kind = payload.FindString("kind");
+  if (!kind) return;
+  const std::string rid = req_id ? *req_id : "";
+  if (*kind == "query") {
+    content::GlobalRenderFrameHostId rfh_id = source_frame->GetGlobalId();
+    OmniStateStore::GetInstance()->ListVaultContactsAsync(base::BindOnce(
+        [](base::WeakPtr<OmniTabHelper> self,
+           content::GlobalRenderFrameHostId fid, std::string r_id,
+           base::DictValue res) {
+          if (!self) return;
+          content::RenderFrameHost* rfh =
+              content::RenderFrameHost::FromID(fid);
+          if (!rfh || !rfh->IsRenderFrameLive()) return;
+          const base::ListValue* list = res.FindList("contacts");
+          if (!list || list->empty()) return;
+          base::ListValue summaries;
+          for (const base::Value& v : *list) {
+            const base::DictValue* d = v.GetIfDict();
+            if (!d) continue;
+            base::DictValue s;
+            s.Set("id", d->FindString("id") ? *d->FindString("id") : "");
+            s.Set("label",
+                  d->FindString("label") ? *d->FindString("label") : "");
+            std::string fn =
+                d->FindString("fullName") ? *d->FindString("fullName") : "";
+            std::string em =
+                d->FindString("email") ? *d->FindString("email") : "";
+            s.Set("fullName", fn);
+            s.Set("email", em);
+            s.Set("preview", !em.empty() ? (fn + " · " + em) : fn);
+            summaries.Append(std::move(s));
+          }
+          std::string json_list;
+          base::JSONWriter::Write(summaries, &json_list);
+          std::string js = base::StringPrintf(
+              "(() => { try { window.__omniContactAutofillOffer?.(%s, %s); } catch (_e) {} })();",
+              JsStringLiteral(r_id).c_str(), json_list.c_str());
+          rfh->ExecuteJavaScriptInIsolatedWorld(
+              base::UTF8ToUTF16(js), base::DoNothing(), kOmniIsolatedWorldId);
+        },
+        weak_factory_.GetWeakPtr(), rfh_id, rid));
+  } else if (*kind == "fill") {
+    const std::string* cid = payload.FindString("contactId");
+    if (!cid || cid->empty()) return;
+    std::string target_cid = *cid;
+    content::GlobalRenderFrameHostId rfh_id = source_frame->GetGlobalId();
+    OmniStateStore::GetInstance()->ListVaultContactsAsync(base::BindOnce(
+        [](base::WeakPtr<OmniTabHelper> self,
+           content::GlobalRenderFrameHostId fid, std::string cid_str,
+           base::DictValue res) {
+          if (!self) return;
+          content::RenderFrameHost* rfh =
+              content::RenderFrameHost::FromID(fid);
+          if (!rfh || !rfh->IsRenderFrameLive()) return;
+          const base::ListValue* list = res.FindList("contacts");
+          if (!list) return;
+          for (const base::Value& v : *list) {
+            const base::DictValue* d = v.GetIfDict();
+            if (d && d->FindString("id") && *d->FindString("id") == cid_str) {
+              self->FillContactInFrame(rfh, *d);
+              break;
+            }
+          }
+        },
+        weak_factory_.GetWeakPtr(), rfh_id, target_cid));
+  }
 }
 
 void OmniTabHelper::EmitTabState() {

@@ -17983,6 +17983,125 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle('arc:save-capture-png', (event, payload) => {
+    assertTrustedShellSender(event);
+    try {
+      const dataUrl = String(payload?.dataUrl || '');
+      if (!dataUrl.startsWith('data:image/png;base64,')) {
+        return { ok: false, error: 'Invalid PNG payload' };
+      }
+      const rawHost = String(payload?.host || 'page').toLowerCase();
+      const safeHost = rawHost.replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36) || 'page';
+      const now = new Date();
+      const pad2 = (n) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+      const filename = `omni-capture-${safeHost}-${stamp}.png`;
+      const dlDir = app.getPath('downloads');
+      fs.mkdirSync(dlDir, { recursive: true });
+      const filePath = path.join(dlDir, filename);
+      fs.writeFileSync(filePath, Buffer.from(dataUrl.slice(22), 'base64'));
+      return { ok: true, path: filePath, filename };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('arc:start-element-capture', async (event, tabId) => {
+    assertTrustedShellSender(event);
+    const tid = String(tabId || viewportManager?.lastLayoutMeta?.focusTabId || '');
+    const tabEntry = viewportManager?.tabEntries?.get(tid);
+    const wc = tabEntry?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return { ok: false, error: 'No live webpage' };
+    try {
+      if (viewportManager) {
+        viewportManager.overlayOccluded = false;
+        viewportManager.modalOverlayActive = false;
+        syncShellUiLayerOrder();
+      }
+      const picked = await wc.executeJavaScript(`new Promise((resolve) => {
+        if (window.__omniElemCapCleanup) { try { window.__omniElemCapCleanup(); } catch (_) {} }
+        const ring = document.createElement('div');
+        ring.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483646;border:2px solid #60a5fa;background:rgba(96,165,250,0.14);border-radius:6px;display:none;';
+        document.documentElement.appendChild(ring);
+        const hud = document.createElement('div');
+        hud.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;pointer-events:none;padding:6px 13px;border-radius:999px;background:rgba(15,19,30,0.94);color:#f8fafc;border:1px solid rgba(96,165,250,0.55);font:600 12px/1.3 -apple-system,sans-serif;';
+        hud.textContent = 'Hover any element • Click to capture • Esc to cancel';
+        document.documentElement.appendChild(hud);
+        const cleanup = () => {
+          ring.remove(); hud.remove();
+          document.removeEventListener('mousemove', onMove, true);
+          document.removeEventListener('click', onClick, true);
+          document.removeEventListener('keydown', onKey, true);
+          window.__omniElemCapCleanup = null;
+        };
+        window.__omniElemCapCleanup = cleanup;
+        const onMove = (e) => {
+          const t = document.elementFromPoint(e.clientX, e.clientY);
+          if (!t || t === document.documentElement || t === document.body) { ring.style.display = 'none'; return; }
+          const r = t.getBoundingClientRect();
+          ring.style.display = 'block';
+          ring.style.left = r.left + 'px'; ring.style.top = r.top + 'px';
+          ring.style.width = r.width + 'px'; ring.style.height = r.height + 'px';
+        };
+        const onClick = (e) => {
+          e.preventDefault(); e.stopPropagation();
+          const t = document.elementFromPoint(e.clientX, e.clientY);
+          if (!t || t === document.documentElement || t === document.body) { cleanup(); resolve({ canceled: true }); return; }
+          const r = t.getBoundingClientRect();
+          const label = t.tagName.toLowerCase() + (t.id ? '#' + t.id.slice(0, 24) : '');
+          const rect = { x: Math.max(0, r.left), y: Math.max(0, r.top), width: Math.max(2, r.width), height: Math.max(2, r.height), dpr: window.devicePixelRatio || 1, label, url: location.href };
+          cleanup();
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(rect)));
+        };
+        const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cleanup(); resolve({ canceled: true }); } };
+        document.addEventListener('mousemove', onMove, true);
+        document.addEventListener('click', onClick, true);
+        document.addEventListener('keydown', onKey, true);
+      })`);
+      if (!picked || picked.canceled) {
+        sendToShell('arc:tab-event', { type: 'element-capture-canceled', tabId: tid });
+        return { ok: true, canceled: true };
+      }
+      const img = await wc.capturePage();
+      const sz = img.getSize();
+      const dpr = Math.max(0.5, Math.min(4, Number(picked.dpr) || 1));
+      const x = Math.max(0, Math.min(sz.width - 1, Math.round(picked.x * dpr)));
+      const y = Math.max(0, Math.min(sz.height - 1, Math.round(picked.y * dpr)));
+      const w = Math.max(1, Math.min(sz.width - x, Math.round(picked.width * dpr)));
+      const h = Math.max(1, Math.min(sz.height - y, Math.round(picked.height * dpr)));
+      const cropped = img.crop({ x, y, width: w, height: h });
+      clipboard.writeImage(cropped);
+      sendToShell('arc:tab-event', {
+        type: 'element-capture-ready',
+        tabId: tid,
+        ok: true,
+        dataUrl: cropped.toDataURL(),
+        width: w,
+        height: h,
+        url: picked.url || wc.getURL(),
+        label: picked.label || 'element',
+      });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
+  ipcMain.handle('arc:capture-full-page', async (event, tabId) => {
+    assertTrustedShellSender(event);
+    const tid = String(tabId || viewportManager?.lastLayoutMeta?.focusTabId || '');
+    const tabEntry = viewportManager?.tabEntries?.get(tid);
+    const wc = tabEntry?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return { ok: false, error: 'No live webpage' };
+    try {
+      const snap = await viewportManager.captureActivePage(tid);
+      if (snap?.ok) return { ...snap, fullPage: true, slices: 1 };
+      return { ok: false, error: snap?.error || 'Could not capture full page' };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
   ipcMain.handle('arc:fetch-link-preview', async (event, payload) => {
     assertTrustedShellSender(event);
     const targetUrl = String(payload?.url || '');
@@ -20143,6 +20262,130 @@ function registerIpcHandlers() {
       password: dec.password,
     });
     return { ok: true };
+  });
+
+  ipcMain.handle('arc:vault-list-contacts', (event) => {
+    assertTrustedShellSender(event);
+    if (!vaultEngine) return { ok: false, contacts: [] };
+    return vaultEngine.listContacts();
+  });
+
+  ipcMain.handle('arc:vault-save-contact', (event, payload) => {
+    assertTrustedShellSender(event);
+    if (!vaultEngine) return { ok: false, error: 'Vault unavailable' };
+    return vaultEngine.saveContact(payload || {});
+  });
+
+  ipcMain.handle('arc:vault-delete-contact', (event, idOrPayload) => {
+    assertTrustedShellSender(event);
+    if (!vaultEngine) return { ok: false };
+    const cid = idOrPayload && typeof idOrPayload === 'object' ? idOrPayload.id : idOrPayload;
+    return vaultEngine.deleteContact(String(cid || ''));
+  });
+
+  const buildElectronContactFillScript = (contact) => `(() => {
+    const c = ${JSON.stringify(contact)};
+    const setVal = (el, val) => {
+      if (!el || !val) return false;
+      const tag = (el.tagName || '').toUpperCase();
+      if (tag === 'SELECT') {
+        const needle = String(val).trim().toLowerCase();
+        const opt = Array.from(el.options).find((o) => o.value.toLowerCase() === needle || o.text.trim().toLowerCase() === needle || o.text.trim().toLowerCase().includes(needle));
+        if (!opt) return false;
+        el.value = opt.value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      }
+      const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && desc.set) desc.set.call(el, String(val)); else el.value = String(val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    };
+    const isVisible = (el) => {
+      if (!el || el.disabled || el.readOnly) return false;
+      const st = getComputedStyle(el);
+      if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') === 0) return false;
+      return el.offsetParent !== null || st.position === 'fixed';
+    };
+    let filled = 0;
+    for (const el of document.querySelectorAll('input, textarea, select')) {
+      if (!isVisible(el)) continue;
+      const tag = (el.tagName || '').toUpperCase();
+      const type = String(el.type || 'text').toLowerCase();
+      if (tag === 'INPUT' && ['password', 'hidden', 'checkbox', 'radio', 'file', 'submit', 'button'].includes(type)) continue;
+      const ac = String(el.getAttribute('autocomplete') || '').toLowerCase();
+      if (ac.includes('cc-') || ac.includes('one-time')) continue;
+      const labelTxt = el.id ? (document.querySelector('label[for="' + CSS.escape(el.id) + '"]')?.textContent || '') : '';
+      const hint = (String(el.name || '') + ' ' + String(el.id || '') + ' ' + String(el.placeholder || '') + ' ' + String(el.getAttribute('aria-label') || '') + ' ' + labelTxt).toLowerCase();
+      let v = '';
+      if (ac.includes('given-name') || /\\b(first[_ -]?name|fname|given[_ -]?name)\\b/.test(hint)) v = c.firstName || c.fullName;
+      else if (ac.includes('family-name') || /\\b(last[_ -]?name|lname|family[_ -]?name|surname)\\b/.test(hint)) v = c.lastName;
+      else if (ac === 'name' || /\\b(full[_ -]?name|your[_ -]?name|recipient|contact[_ -]?name)\\b/.test(hint)) v = c.fullName;
+      else if (ac.includes('email') || type === 'email' || /\\be-?mail\\b/.test(hint)) v = c.email;
+      else if (ac.includes('tel') || type === 'tel' || /\\b(phone|mobile|telephone|tel)\\b/.test(hint)) v = c.phone;
+      else if (ac.includes('organization') || /\\b(company|organization|org)\\b/.test(hint)) v = c.organization;
+      else if (ac.includes('street-address') || ac.includes('address-line1') || /\\b(street|address[_ -]?line[_ -]?1|shipping[_ -]?address|address)\\b/.test(hint)) v = c.street;
+      else if (ac.includes('address-level2') || /\\b(city|town)\\b/.test(hint)) v = c.city;
+      else if (ac.includes('address-level1') || /\\b(state|province|region)\\b/.test(hint)) v = c.state;
+      else if (ac.includes('postal-code') || /\\b(postal|zip[_ -]?code|postcode|zip)\\b/.test(hint)) v = c.postalCode;
+      else if (ac.includes('country') || /\\bcountry\\b/.test(hint)) v = c.country;
+      if (v && setVal(el, v)) filled += 1;
+    }
+    return filled;
+  })()`;
+
+  ipcMain.handle('arc:vault-fill-contact-active-tab', async (event, payload) => {
+    assertTrustedShellSender(event);
+    if (!vaultEngine || !viewportManager) return { ok: false, error: 'Unavailable' };
+    const tabId = String(payload?.tabId || viewportManager.lastLayoutMeta?.focusTabId || '');
+    const contactId = String(payload?.contactId || payload?.id || '');
+    const tabEntry = viewportManager.tabEntries.get(tabId);
+    const wc = tabEntry?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return { ok: false, error: 'No active tab' };
+    if (isEphemeralGuestSender(wc)) {
+      return { ok: false, error: 'Contact autofill is disabled in Private and Tor windows' };
+    }
+    const { contacts } = vaultEngine.listContacts();
+    const match = (contacts || []).find((c) => c.id === contactId);
+    if (!match) return { ok: false, error: 'Contact profile not found' };
+    const filledCount = await wc.executeJavaScript(buildElectronContactFillScript(match));
+    return { ok: true, filledCount: Number(filledCount) || 0 };
+  });
+
+  ipcMain.handle('arc:guest-query-contacts', (event) => {
+    if (isEphemeralGuestSender(event?.sender)) return { ok: false, contacts: [] };
+    if (!vaultEngine || persistedState?.settings?.autoFillCredentials === false) {
+      return { ok: true, contacts: [] };
+    }
+    const { contacts } = vaultEngine.listContacts();
+    return {
+      ok: true,
+      contacts: (contacts || []).map((c) => ({
+        id: c.id,
+        label: c.label,
+        fullName: c.fullName,
+        email: c.email,
+        preview: c.email ? `${c.fullName} · ${c.email}` : c.fullName,
+      })),
+    };
+  });
+
+  ipcMain.handle('arc:guest-fill-contact', async (event, payload) => {
+    if (isEphemeralGuestSender(event?.sender)) {
+      return { ok: false, error: 'Unavailable in ephemeral session' };
+    }
+    if (!vaultEngine || persistedState?.settings?.autoFillCredentials === false) {
+      return { ok: false, error: 'Autofill disabled' };
+    }
+    const cid = String(payload?.contactId || '');
+    const { contacts } = vaultEngine.listContacts();
+    const match = (contacts || []).find((c) => c.id === cid);
+    if (!match) return { ok: false, error: 'Contact not found' };
+    const filledCount = await event.sender.executeJavaScript(buildElectronContactFillScript(match));
+    return { ok: true, filledCount: Number(filledCount) || 0 };
   });
 
   // --- Origin-Verified Guest Autofill & WebAuthn Passkey IPCs ---

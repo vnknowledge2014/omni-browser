@@ -4339,6 +4339,7 @@ dialog::backdrop {
 
 .capture-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -4346,15 +4347,20 @@ dialog::backdrop {
 .capture-stage {
   position: relative;
   flex: 1;
-  overflow: hidden;
+  overflow: auto;
   background: #0d1018;
   cursor: crosshair;
-  touch-action: none;
+  touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.capture-stage[data-full-page="true"] {
+  align-items: flex-start;
+  padding: 12px 0;
 }
 
 .capture-preview-img {
@@ -4363,6 +4369,11 @@ dialog::backdrop {
   display: block;
   user-select: none;
   -webkit-user-drag: none;
+}
+
+.capture-stage[data-full-page="true"] .capture-preview-img {
+  max-height: none;
+  height: auto;
 }
 
 .capture-selection-box {
@@ -12338,6 +12349,9 @@ html[data-optimizer-profile="eco"] .arc-sidebar,
   .peek-card,
   .peek-shell,
   .command-bar-box,
+  .zen-pane-header,
+  .zen-split-dropzone-preview,
+  .pane-rearrange-badge,
   [popover]
 ),
 html[data-hw-tier="1"] dialog.arc-settings-dialog::backdrop,
@@ -13835,7 +13849,7 @@ dialog.gap-inspector-dialog[open] {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: left 0.08s ease-out, top 0.08s ease-out, width 0.08s ease-out, height 0.08s ease-out;
+  transition: opacity 0.1s ease-out, transform 0.1s ease-out;
 }
 
 .zen-split-dropzone-preview[hidden] {

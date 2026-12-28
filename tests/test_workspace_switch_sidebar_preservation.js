@@ -238,7 +238,7 @@ test('C++ SyncViewport explicitly reorders native views when active tab changes'
 });
 
 test('app.js pushSidebarHoverMeta emits floatingOpen and edge-hover-enter passes forceResync: true', () => {
-  const pushBody = extractFunctionWithSignature(appJs, /function pushSidebarHoverMeta\(\)/);
+  const pushBody = extractFunctionWithSignature(appJs, /function pushSidebarHoverMeta\([^)]*\)/);
   assert.ok(
     pushBody.includes("floatingOpen: sidebarState === 'floating'"),
     'pushSidebarHoverMeta must emit explicit floatingOpen boolean'

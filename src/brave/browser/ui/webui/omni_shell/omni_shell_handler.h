@@ -103,12 +103,14 @@ class OmniShellHandler : public content::WebUIMessageHandler {
   void HandleFetchLinkPreview(int request_id, base::DictValue payload);
   void HandlePollLiveFolder(int request_id, base::DictValue payload);
   void HandleCropAndCopyCapture(int request_id, base::DictValue payload);
+  void HandleSaveCapturePng(int request_id, base::DictValue payload);
   void HandleVaultGetSecret(int request_id, base::Value payload);
   void HandleVaultDeletePassword(int request_id, base::Value payload);
   void HandleVaultExportCsv(int request_id, base::DictValue payload);
   void HandleVaultImportCsv(int request_id, base::DictValue payload);
   void HandleVaultAuditHibp(int request_id);
   void HandleVaultFillActiveTab(int request_id, base::DictValue payload);
+  void HandleVaultFillContactActiveTab(int request_id, base::DictValue payload);
   void HandleControlDownload(int request_id,
                              const std::string& channel,
                              base::Value payload);
