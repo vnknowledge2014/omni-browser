@@ -45,3 +45,9 @@ __pycache__/
 
 # Local Cargo vendor/patch overrides
 omni_gap_runtime/.cargo/config.toml
+
+# Mobile build artifacts (rebuilt via mobile/scripts/build_ios_core.sh)
+mobile/core/target/
+mobile/ios/Frameworks/*.xcframework
+mobile/ios/build/
+mobile/ios/DerivedData/

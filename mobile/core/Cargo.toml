@@ -1,0 +1,38 @@
+[package]
+name = "omni_mobile_core"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Shared Rust core for Omni Browser Mobile (iOS/Android): E2EE sync, AdGuard/WKContentRuleList, GAP v2.2.0 LAN PQC pairing, and Omni AI spotlighting"
+
+[lib]
+name = "omni_mobile_core"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "omni-mobile-cli"
+path = "src/bin/omni_mobile_cli.rs"
+
+[dependencies]
+aes-gcm = "0.10"
+base64 = "0.22"
+flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
+gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "cf8fba4a3fd1e5311958b3b6ab36a3f45e7bcc7f" }
+gap-net = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "cf8fba4a3fd1e5311958b3b6ab36a3f45e7bcc7f" }
+gap-sec = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "cf8fba4a3fd1e5311958b3b6ab36a3f45e7bcc7f" }
+hex = "0.4"
+hkdf = "0.12"
+hmac = "0.12"
+lz4_flex = { version = "0.14", default-features = false, features = ["alloc", "safe-decode", "safe-encode"] }
+rand = "0.8"
+scrypt = "0.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tokio = { version = "1.54", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+url = "2.5"
+uuid = { version = "1.16", features = ["v4", "v7"] }
+zeroize = { version = "1.9", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3.27"

@@ -1,0 +1,4 @@
+module OmniMobileCoreFFI {
+    header "omni_mobile_core.h"
+    export *
+}
