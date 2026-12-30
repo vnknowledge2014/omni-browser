@@ -15,6 +15,40 @@ enum class TabMode(val wire: String) {
     }
 }
 
+enum class SearchEngine(val wire: String, val label: String) {
+    DUCKDUCKGO("duckduckgo", "DuckDuckGo"),
+    GOOGLE("google", "Google"),
+    BRAVE("brave", "Brave"),
+    KAGI("kagi", "Kagi"),
+    PERPLEXITY("perplexity", "Perplexity"),
+    ;
+
+    fun searchUrl(encodedQuery: String): String = when (this) {
+        DUCKDUCKGO -> "https://duckduckgo.com/?q=$encodedQuery"
+        GOOGLE -> "https://www.google.com/search?q=$encodedQuery"
+        BRAVE -> "https://search.brave.com/search?q=$encodedQuery"
+        KAGI -> "https://kagi.com/search?q=$encodedQuery"
+        PERPLEXITY -> "https://www.perplexity.ai/search?q=$encodedQuery"
+    }
+
+    companion object {
+        fun fromWire(v: String?): SearchEngine =
+            entries.firstOrNull { it.wire == v } ?: DUCKDUCKGO
+    }
+}
+
+enum class ThemePreference(val wire: String, val label: String) {
+    SYSTEM("system", "System"),
+    DARK("dark", "Dark"),
+    LIGHT("light", "Light"),
+    ;
+
+    companion object {
+        fun fromWire(v: String?): ThemePreference =
+            entries.firstOrNull { it.wire == v } ?: DARK
+    }
+}
+
 enum class MobileAIProvider(val wire: String, val label: String) {
     LAN_DESKTOP("lan_desktop", "Desktop LAN PQC (GAP v2.2.0)"),
     OLLAMA_LAN("ollama_lan", "Ollama LAN"),
@@ -28,6 +62,43 @@ enum class MobileAIProvider(val wire: String, val label: String) {
     }
 }
 
+data class HistoryEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val url: String,
+    val visitedAt: Long = System.currentTimeMillis(),
+) {
+    val displayHost: String
+        get() = runCatching {
+            URI(url).host.orEmpty().removePrefix("www.").ifBlank { url }
+        }.getOrDefault(url)
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("title", title)
+        .put("url", url)
+        .put("visitedAt", visitedAt)
+
+    companion object {
+        fun fromJson(obj: JSONObject): HistoryEntry? {
+            val url = obj.optString("url")
+            if (url.isBlank()) return null
+            return HistoryEntry(
+                id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                title = obj.optString("title", url),
+                url = url,
+                visitedAt = obj.optLong("visitedAt", System.currentTimeMillis()),
+            )
+        }
+    }
+}
+
+data class TabLoadError(
+    val tabId: String,
+    val url: String,
+    val description: String,
+)
+
 data class PinnedItem(
     val id: String = UUID.randomUUID().toString(),
     val type: String = "tab",
@@ -35,6 +106,11 @@ data class PinnedItem(
     val url: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
+    val displayHost: String
+        get() = url?.let {
+            runCatching { URI(it).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+        }.orEmpty()
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("type", type)
@@ -59,6 +135,11 @@ data class FavoriteItem(
     val url: String,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
+    val displayHost: String
+        get() = runCatching {
+            URI(url).host.orEmpty().removePrefix("www.").ifBlank { url }
+        }.getOrDefault(url)
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("title", title)
@@ -286,6 +367,9 @@ data class PersistedMobileState(
     val adblockEnabled: Boolean = true,
     val stripTrackingEnabled: Boolean = true,
     val adguardUserRules: String = "",
+    val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
+    val themePreference: ThemePreference = ThemePreference.DARK,
+    val history: List<HistoryEntry> = emptyList(),
     val syncConfig: SyncConfig = SyncConfig(),
     val aiConfig: MobileAIConfig = MobileAIConfig(),
     val tombstones: Map<String, Long> = emptyMap(),
@@ -308,6 +392,9 @@ data class PersistedMobileState(
             .put("adblockEnabled", adblockEnabled)
             .put("stripTrackingEnabled", stripTrackingEnabled)
             .put("adguardUserRules", adguardUserRules)
+            .put("searchEngine", searchEngine.wire)
+            .put("themePreference", themePreference.wire)
+            .put("history", JSONArray(history.take(300).map { it.toJson() }))
             .put("syncConfig", syncConfig.toJson())
             .put("aiConfig", aiConfig.toJson())
             .put("tombstones", tombsObj)
@@ -368,6 +455,13 @@ data class PersistedMobileState(
                 }
             }.ifEmpty { defaultState().favoritesByProfile }
 
+            val histArr = obj.optJSONArray("history") ?: JSONArray()
+            val history = buildList {
+                for (i in 0 until histArr.length()) {
+                    histArr.optJSONObject(i)?.let { HistoryEntry.fromJson(it)?.let(::add) }
+                }
+            }
+
             val tombObj = obj.optJSONObject("tombstones") ?: JSONObject()
             val tombs = buildMap<String, Long> {
                 tombObj.keys().forEach { k ->
@@ -390,6 +484,9 @@ data class PersistedMobileState(
                 adblockEnabled = obj.optBoolean("adblockEnabled", true),
                 stripTrackingEnabled = obj.optBoolean("stripTrackingEnabled", true),
                 adguardUserRules = obj.optString("adguardUserRules", ""),
+                searchEngine = SearchEngine.fromWire(obj.optString("searchEngine", "")),
+                themePreference = ThemePreference.fromWire(obj.optString("themePreference", "")),
+                history = history,
                 syncConfig = SyncConfig.fromJson(obj.optJSONObject("syncConfig")),
                 aiConfig = MobileAIConfig.fromJson(obj.optJSONObject("aiConfig")),
                 tombstones = tombs,
