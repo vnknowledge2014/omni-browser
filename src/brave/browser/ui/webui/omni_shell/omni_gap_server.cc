@@ -12,6 +12,7 @@
 
 #include "base/base64.h"
 #include "base/base64url.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/json/json_reader.h"
@@ -23,9 +24,11 @@
 #include "base/strings/string_util.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/bind_post_task.h"
 #include "base/task/task_traits.h"
 #include "base/task/thread_pool.h"
 #include "base/uuid.h"
+#include "build/build_config.h"
 #include "brave/browser/ui/omni_shell/omni_shell_host.h"
 #include "brave/browser/ui/webui/omni_shell/omni_state_store.h"
 #include "brave/browser/ui/webui/omni_shell/omni_tab_helper.h"
@@ -33,9 +36,11 @@
 #include "chrome/browser/profiles/profile.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/keyed_service/core/service_access_type.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/isolated_world_ids.h"
 #include "crypto/hash.h"
@@ -52,6 +57,8 @@
 #include "net/socket/tcp_server_socket.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "third_party/boringssl/src/include/openssl/evp.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "ui/gfx/codec/png_codec.h"
 #include "url/gurl.h"
 
 namespace omni_shell {
@@ -71,7 +78,7 @@ constexpr net::NetworkTrafficAnnotationTag kGapServerTrafficAnnotation =
       semantics {
         sender: "Omni Browser Local GAP Server"
         description:
-          "Opt-in loopback-only GraphProtocol (GAP v2.0.1) server exposing "
+          "Opt-in loopback-only GraphProtocol (GAP v2.2.0) server exposing "
           "authenticated browser branch operations to local AI clients."
         trigger: "Explicitly enabled by the user in Omni Settings -> GAP."
         data: "Local GAP-QL, MCP, AG-UI, and NGC JSON/SSE payloads."
@@ -310,11 +317,58 @@ std::string ExtractGraphQlStringArg(std::string_view query,
   return out;
 }
 
+std::optional<bool> ExtractGraphQlBoolArg(std::string_view query,
+                                           std::string_view arg_name) {
+  std::string pattern = base::StrCat({arg_name, ":"});
+  size_t pos = query.find(pattern);
+  if (pos == std::string_view::npos) {
+    return std::nullopt;
+  }
+  pos += pattern.size();
+  while (pos < query.size() && base::IsAsciiWhitespace(query[pos])) {
+    ++pos;
+  }
+  std::string_view tail = query.substr(pos);
+  if (tail.starts_with("true")) {
+    return true;
+  }
+  if (tail.starts_with("false")) {
+    return false;
+  }
+  return std::nullopt;
+}
+
+std::optional<int> ExtractGraphQlIntArg(std::string_view query,
+                                        std::string_view arg_name) {
+  std::string pattern = base::StrCat({arg_name, ":"});
+  size_t pos = query.find(pattern);
+  if (pos == std::string_view::npos) {
+    return std::nullopt;
+  }
+  pos += pattern.size();
+  while (pos < query.size() && base::IsAsciiWhitespace(query[pos])) {
+    ++pos;
+  }
+  size_t start = pos;
+  while (pos < query.size() && base::IsAsciiDigit(query[pos])) {
+    ++pos;
+  }
+  if (pos == start) {
+    return std::nullopt;
+  }
+  int value = 0;
+  if (!base::StringToInt(query.substr(start, pos - start), &value)) {
+    return std::nullopt;
+  }
+  return value;
+}
+
 std::string DetectBrowserOpFromQuery(std::string_view query) {
-  static constexpr std::array<const char*, 20> kOps = {
+  static constexpr std::array<const char*, 21> kOps = {
       "browser_listTabs",        "browser_listTabGroups",
       "browser_getTabContent",   "browser_queryDom",
       "browser_snapshotAxTree",  "browser_discoverWebMcp",
+      "browser_captureScreenshot",
       "browser_searchHistory",   "browser_listBookmarks",
       "browser_getActiveSpace",  "browser_getSplitState",
       "browser_listSpaces",      "browser_openTab",
@@ -922,7 +976,7 @@ class OmniGapServer::IoBridge : public net::HttpServer::Delegate {
     }
     net::HttpServerResponseInfo resp(net::HTTP_BAD_REQUEST);
     resp.SetBody(
-        MakeErrorJson("WebSocket transport is disabled in GAP v2.0.1",
+        MakeErrorJson("WebSocket transport is disabled in GAP v2.2.0",
                       "GAP_WS_UNSUPPORTED"),
         "application/json; charset=utf-8");
     http_server_->SendResponse(connection_id, resp,
@@ -1135,6 +1189,34 @@ base::DictValue OmniGapServer::GetStatusDict() const {
     approvals_list.Append(std::move(a));
   }
   status.Set("pendingApprovals", std::move(approvals_list));
+  status.Set("gapVersion", "2.2.0");
+
+  base::DictValue a2a_status;
+  a2a_status.Set("runtimeProfile", "lite");
+  a2a_status.Set("fleetIntrospectionEnabled", false);
+  a2a_status.Set("specVersion", "PROF-001..PROF-008");
+  a2a_status.Set("milestone", "M22");
+  status.Set("a2a", std::move(a2a_status));
+
+  base::DictValue artifact_policy;
+  artifact_policy.Set("specVersion", "MED-001..MED-003");
+  base::ListValue allowed_schemes;
+  for (std::string_view s : {"file:///", "artifact://", "https://"}) {
+    allowed_schemes.Append(s);
+  }
+  artifact_policy.Set("allowedSchemes", std::move(allowed_schemes));
+  base::ListValue forbidden_schemes;
+  for (std::string_view s : {"data:", "javascript:", "about:", "blob:"}) {
+    forbidden_schemes.Append(s);
+  }
+  artifact_policy.Set("forbiddenSchemes", std::move(forbidden_schemes));
+  artifact_policy.Set("defaultTtlSecs", 300);
+  artifact_policy.Set("minTtlSecs", 10);
+  artifact_policy.Set("maxTtlSecs", 3600);
+  artifact_policy.Set("maxBytes", 16 * 1024 * 1024);
+  artifact_policy.Set("digestAlgorithm", "blake3");
+  artifact_policy.Set("trustTier", "T2");
+  status.Set("artifactPolicy", std::move(artifact_policy));
   return status;
 }
 
@@ -1329,7 +1411,7 @@ void OmniGapServer::HandleHttpRequestOnUI(int connection_id,
     base::DictValue d;
     d.Set("status", "ok");
     d.Set("service", "omni-browser-gap");
-    d.Set("version", "2.0.1");
+    d.Set("version", "2.2.0");
     SendHttpResponse(connection_id, net::HTTP_OK, JsonStringifyDict(d),
                      "application/json; charset=utf-8");
     return;
@@ -1753,6 +1835,16 @@ void OmniGapServer::HandleGraphQlRequest(int connection_id,
       }
     }
   }
+  if (!vars.FindBool("fullPage").has_value()) {
+    if (std::optional<bool> fp = ExtractGraphQlBoolArg(query, "fullPage")) {
+      vars.Set("fullPage", *fp);
+    }
+  }
+  if (!vars.FindInt("ttlSecs").has_value()) {
+    if (std::optional<int> ttl = ExtractGraphQlIntArg(query, "ttlSecs")) {
+      vars.Set("ttlSecs", *ttl);
+    }
+  }
 
   ExecuteBrowserOperation(
       op_name, std::move(vars), dry_run,
@@ -1836,7 +1928,7 @@ void OmniGapServer::HandleMcpRequest(int connection_id,
     res.Set("capabilities", std::move(caps));
     base::DictValue info;
     info.Set("name", "omni-browser-gap");
-    info.Set("version", "2.0.1");
+    info.Set("version", "2.2.0");
     res.Set("serverInfo", std::move(info));
     SendHttpResponse(connection_id, net::HTTP_OK,
                      MakeMcpResultJson(id_val, std::move(res)),
@@ -3080,6 +3172,259 @@ void OmniGapServer::RunReadBrowserOp(
     return;
   }
 
+  if (op_name == "browser_captureScreenshot") {
+    std::string req_tid =
+        args.FindString("tabId") ? *args.FindString("tabId") : "";
+    const bool full_page = args.FindBool("fullPage").value_or(false);
+    const int ttl_secs =
+        std::clamp(args.FindInt("ttlSecs").value_or(300), 10, 3600);
+    auto fail_shot = [&](std::string msg) {
+      base::DictValue res;
+      res.Set("ok", false);
+      res.Set("tabId", req_tid);
+      res.Set("url", "");
+      res.Set("title", "");
+      res.Set("fullPage", full_page);
+      res.Set("artifact", base::Value());
+      res.Set("untrusted", true);
+      res.Set("error", std::move(msg));
+      std::move(callback).Run(std::move(res));
+    };
+    if (!profile_ || profile_->IsOffTheRecord()) {
+      fail_shot("Screenshot ArtifactRef capture disabled in Private/Tor profile");
+      return;
+    }
+    if (!delegate_) {
+      fail_shot("GAP runtime delegate unavailable for ArtifactRef sealing");
+      return;
+    }
+    content::WebContents* target_wc =
+        host ? (req_tid.empty() ? host->GetActiveWebContents()
+                                : host->GetWebContentsForOmniTabId(req_tid))
+             : nullptr;
+    if (!target_wc || target_wc->WasDiscarded() ||
+        !target_wc->GetPrimaryMainFrame() ||
+        !target_wc->GetPrimaryMainFrame()->IsRenderFrameLive()) {
+      fail_shot("No live webpage in target tab");
+      return;
+    }
+    const GURL visible_url = target_wc->GetVisibleURL();
+    if (!visible_url.SchemeIsHTTPOrHTTPS()) {
+      fail_shot("Screenshot capture only allowed on HTTP/HTTPS tabs");
+      return;
+    }
+    if (IsSensitiveAuthDomainUrl(visible_url)) {
+      fail_shot("Auth domain screenshot capture blocked by GAP policy");
+      return;
+    }
+    if (req_tid.empty()) {
+      if (auto* helper = OmniTabHelper::FromWebContents(target_wc)) {
+        req_tid = helper->omni_tab_id();
+      }
+    }
+    taint_.a = true;
+    const std::string page_url = visible_url.spec();
+    const std::string page_title =
+        WrapGapUntrusted("browser/captureScreenshot",
+                         base::UTF16ToUTF8(target_wc->GetTitle()));
+    const base::FilePath state_dir =
+        profile_->GetPath().AppendASCII("omni_gap_v13");
+
+    auto finish_with_png_bytes = base::BindOnce(
+        [](base::WeakPtr<OmniGapServer> self,
+           base::OnceCallback<void(base::DictValue)> done,
+           base::FilePath st_dir, std::string tid, std::string url,
+           std::string title, bool is_full, std::vector<uint8_t> png_bytes,
+           int width, int height, int ttl) {
+          if (!self || !self->delegate_) {
+            base::DictValue err;
+            err.Set("ok", false);
+            err.Set("tabId", tid);
+            err.Set("url", url);
+            err.Set("title", title);
+            err.Set("fullPage", is_full);
+            err.Set("artifact", base::Value());
+            err.Set("untrusted", true);
+            err.Set("error", "GAP server shut down during screenshot capture");
+            std::move(done).Run(std::move(err));
+            return;
+          }
+          constexpr size_t kMaxPngBytes = 16 * 1024 * 1024;
+          if (png_bytes.empty() || png_bytes.size() > kMaxPngBytes) {
+            base::DictValue err;
+            err.Set("ok", false);
+            err.Set("tabId", tid);
+            err.Set("url", url);
+            err.Set("title", title);
+            err.Set("fullPage", is_full);
+            err.Set("artifact", base::Value());
+            err.Set("untrusted", true);
+            err.Set("error", png_bytes.empty()
+                                 ? "Screenshot PNG capture produced empty data"
+                                 : "Screenshot PNG exceeds 16 MiB cap");
+            std::move(done).Run(std::move(err));
+            return;
+          }
+          base::FilePath artifacts_dir = st_dir.AppendASCII("artifacts");
+          base::FilePath out_file = artifacts_dir.AppendASCII(
+              "shot_" + base::Uuid::GenerateRandomV4().AsLowercaseString() +
+              ".png");
+          base::ThreadPool::PostTaskAndReplyWithResult(
+              FROM_HERE, {base::MayBlock()},
+              base::BindOnce(
+                  [](base::FilePath dir, base::FilePath target,
+                     std::vector<uint8_t> bytes) -> bool {
+                    if (!base::CreateDirectory(dir)) {
+                      return false;
+                    }
+#if BUILDFLAG(IS_POSIX)
+                    base::SetPosixFilePermissions(dir, 0700);
+#endif
+                    if (!base::WriteFile(target, bytes)) {
+                      return false;
+                    }
+#if BUILDFLAG(IS_POSIX)
+                    base::SetPosixFilePermissions(target, 0600);
+#endif
+                    return true;
+                  },
+                  artifacts_dir, out_file, std::move(png_bytes)),
+              base::BindOnce(
+                  [](base::WeakPtr<OmniGapServer> s2,
+                     base::OnceCallback<void(base::DictValue)> fin,
+                     base::FilePath st_dir2, base::FilePath png_path,
+                     std::string tid2, std::string url2, std::string title2,
+                     bool is_full2, int w, int h, int ttl2, bool wrote_ok) {
+                    if (!s2 || !s2->delegate_ || !wrote_ok) {
+                      base::DictValue err;
+                      err.Set("ok", false);
+                      err.Set("tabId", tid2);
+                      err.Set("url", url2);
+                      err.Set("title", title2);
+                      err.Set("fullPage", is_full2);
+                      err.Set("artifact", base::Value());
+                      err.Set("untrusted", true);
+                      err.Set("error",
+                              "Failed to persist private screenshot artifact");
+                      std::move(fin).Run(std::move(err));
+                      return;
+                    }
+                    base::DictValue seal_req;
+                    seal_req.Set("stateDir", st_dir2.AsUTF8Unsafe());
+                    seal_req.Set("filePath", png_path.AsUTF8Unsafe());
+                    if (w > 0) seal_req.Set("width", w);
+                    if (h > 0) seal_req.Set("height", h);
+                    seal_req.Set("ttlSecs", ttl2);
+                    s2->delegate_->SealGapArtifactAsync(
+                        std::move(seal_req),
+                        base::BindOnce(
+                            [](base::OnceCallback<void(base::DictValue)> cb2,
+                               std::string t3, std::string u3, std::string ttl3,
+                               bool fp3, base::DictValue sealed) {
+                              base::DictValue out;
+                              out.Set("tabId", t3);
+                              out.Set("url", u3);
+                              out.Set("title", ttl3);
+                              out.Set("fullPage", fp3);
+                              out.Set("untrusted", true);
+                              if (sealed.FindBool("ok").value_or(false)) {
+                                if (const base::DictValue* art =
+                                        sealed.FindDict("artifact")) {
+                                  out.Set("ok", true);
+                                  out.Set("artifact", art->Clone());
+                                  std::move(cb2).Run(std::move(out));
+                                  return;
+                                }
+                              }
+                              out.Set("ok", false);
+                              out.Set("artifact", base::Value());
+                              const std::string* err =
+                                  sealed.FindString("error");
+                              out.Set("error",
+                                      err ? *err
+                                          : "Failed to seal ArtifactRef");
+                              std::move(cb2).Run(std::move(out));
+                            },
+                            std::move(fin), tid2, url2, title2, is_full2));
+                  },
+                  self, std::move(done), st_dir, out_file, tid, url, title,
+                  is_full, width, height, ttl));
+        },
+        weak_factory_.GetWeakPtr(), std::move(callback), state_dir, req_tid,
+        page_url, page_title, full_page);
+
+    if (full_page) {
+      host->CaptureFullPageSnapshotAsync(
+          req_tid,
+          base::BindOnce(
+              [](base::OnceCallback<void(std::vector<uint8_t>, int, int, int)>
+                     sink,
+                 int ttl, base::DictValue snap) {
+                const bool ok = snap.FindBool("ok").value_or(false);
+                const std::string* data_url = snap.FindString("dataUrl");
+                if (!ok || !data_url) {
+                  std::move(sink).Run({}, 0, 0, ttl);
+                  return;
+                }
+                const int w = snap.FindInt("width").value_or(0);
+                const int h = snap.FindInt("height").value_or(0);
+                static constexpr std::string_view kPngPrefix =
+                    "data:image/png;base64,";
+                std::string_view b64 = *data_url;
+                if (b64.starts_with(kPngPrefix)) {
+                  b64.remove_prefix(kPngPrefix.size());
+                }
+                std::optional<std::vector<uint8_t>> decoded =
+                    base::Base64Decode(b64);
+                if (!decoded) {
+                  std::move(sink).Run({}, 0, 0, ttl);
+                  return;
+                }
+                std::move(sink).Run(std::move(*decoded), w, h, ttl);
+              },
+              std::move(finish_with_png_bytes), ttl_secs));
+      return;
+    }
+
+    content::RenderWidgetHostView* rwhv = target_wc->GetRenderWidgetHostView();
+    if (!rwhv) {
+      fail_shot("Renderer surface unavailable");
+      return;
+    }
+    rwhv->CopyFromSurface(
+        gfx::Rect(), gfx::Size(), base::Milliseconds(2500),
+        base::BindPostTaskToCurrentDefault(base::BindOnce(
+            [](base::OnceCallback<void(std::vector<uint8_t>, int, int, int)>
+                   sink,
+               int ttl, const content::CopyFromSurfaceResult& result) {
+              if (!result.has_value() || result->bitmap.drawsNothing()) {
+                std::move(sink).Run({}, 0, 0, ttl);
+                return;
+              }
+              const SkBitmap bmp = result->bitmap;
+              const int w = bmp.width();
+              const int h = bmp.height();
+              base::ThreadPool::PostTaskAndReplyWithResult(
+                  FROM_HERE, {base::MayBlock()},
+                  base::BindOnce(
+                      [](SkBitmap copy) -> std::vector<uint8_t> {
+                        auto encoded =
+                            gfx::PNGCodec::EncodeBGRASkBitmap(copy, false);
+                        return encoded.value_or(std::vector<uint8_t>());
+                      },
+                      bmp),
+                  base::BindOnce(
+                      [](base::OnceCallback<void(std::vector<uint8_t>, int, int,
+                                                 int)> s2,
+                         int w2, int h2, int ttl2, std::vector<uint8_t> bytes) {
+                        std::move(s2).Run(std::move(bytes), w2, h2, ttl2);
+                      },
+                      std::move(sink), w, h, ttl));
+            },
+            std::move(finish_with_png_bytes), ttl_secs)));
+    return;
+  }
+
   base::DictValue res;
   res.Set("ok", false);
   res.Set("error", "Unknown browser read operation: " + op_name);
@@ -3654,7 +3999,7 @@ base::DictValue OmniGapServer::BuildMetaGraphDict() const {
   base::DictValue mg;
   mg.Set("name", "omni-browser-gap");
   mg.Set("version", "gap/0.1");
-  mg.Set("protocolVersion", "2.0.1");
+  mg.Set("protocolVersion", "2.2.0");
   mg.Set("generation", static_cast<double>(generation_));
   mg.Set("groupCount", 1);
   mg.Set("tokensEstimate", 651);
@@ -3675,14 +4020,15 @@ base::DictValue OmniGapServer::BuildMetaGraphDict() const {
   base::ListValue node_cats;
   for (std::string_view c : {"Tab", "TabGroup", "Space", "SplitView",
                              "Bookmark", "HistoryEntry", "DomNode", "AxNode",
-                             "WebMcpTool"}) {
+                             "WebMcpTool", "ArtifactRef"}) {
     node_cats.Append(c);
   }
   browser_branch.Set("nodeCategories", std::move(node_cats));
 
   base::ListValue edge_preds;
   for (std::string_view e : {"IN_SPACE", "IN_GROUP", "CONTAINS_NODE",
-                             "SPLIT_WITH", "EXPOSES_TOOL"}) {
+                             "SPLIT_WITH", "EXPOSES_TOOL",
+                             "PRODUCED_ARTIFACT"}) {
     edge_preds.Append(e);
   }
   browser_branch.Set("edgePredicates", std::move(edge_preds));
@@ -3868,6 +4214,11 @@ base::DictValue OmniGapServer::BuildMetaGraphDict() const {
          "Compile verified trace into deterministic macro (CUA-012)",
          R"({"type":"object","properties":{"name":{"type":"string","minLength":1},"traceJson":{"type":"string","minLength":2,"description":"JSON array of verified ActionTraceEntry objects"}},"required":["name","traceJson"],"additionalProperties":false})",
          R"([{"intent":"Compile a verified navigate trace","gapql":"mutation { browser_compileMacro(name: \"open_docs\", traceJson: \"[{\\\"op\\\":\\\"browserNavigate\\\",\\\"url\\\":\\\"https://docs.rs\\\",\\\"verified\\\":true}]\") { ok macroId stepCount trustTier } }","negative":false}])");
+  add_op("browser_captureScreenshot", "query", "NONE", "T2", "A", "",
+         "Capture non-auth tab screenshot as ArtifactRef",
+         "Capture viewport or full-page PNG into sandboxed local storage and return a validated ArtifactRef (BLAKE3 + TTL, zero inline base64; sets taint A)",
+         R"({"type":"object","properties":{"tabId":{"type":"string","description":"Optional tab ID; defaults to active tab"},"fullPage":{"type":"boolean","default":false},"ttlSecs":{"type":"integer","minimum":10,"maximum":3600,"default":300}},"additionalProperties":false})",
+         R"JSON([{"intent":"Capture active tab viewport as ArtifactRef","gapql":"query { browser_captureScreenshot(fullPage: false, ttlSecs: 300) { ok tabId artifact { artifactId uri mimeType byteSize blake3Digest width height ttlSecs trustTier expiresAt } untrusted } }","negative":false},{"intent":"Do not return inline base64 data: URIs (MED-002)","gapql":"query { browser_captureScreenshot(fullPage: false, ttlSecs: 0) { ok } }","negative":true}])JSON");
   add_op("browser_batchCloseTabs", "mutation", "IRREVERSIBLE", "T1", "C", "",
          "Close multiple tabs at once (approval required)",
          "Close multiple tabs at once (IRREVERSIBLE; requires ApprovalGate)",
@@ -3893,10 +4244,12 @@ base::DictValue OmniGapServer::BuildAgentCardDict() const {
           : "http://127.0.0.1";
   card.Set("name", "Omni Browser GAP Agent");
   card.Set("description",
-           "Local loopback GraphProtocol (GAP v2.0.1) browser gateway");
-  card.Set("version", "2.0.1");
+           "Local loopback GraphProtocol (GAP v2.2.0) browser gateway");
+  card.Set("version", "2.2.0");
   card.Set("url", base_url);
   card.Set("protocolVersion", "1.0");
+  card.Set("runtimeProfile", "lite");
+  card.Set("fleetIntrospection", false);
   card.Set("trustTier", "T0");
   card.Set("publicKeyBase64", public_key_base64_);
 
@@ -3998,7 +4351,7 @@ base::DictValue OmniGapServer::BuildNgcDescribeDict(bool peer_read_only) const {
 
   base::DictValue ngc_desc;
   ngc_desc.Set("connectorId", "browser");
-  ngc_desc.Set("connectorVersion", "2.0.1");
+  ngc_desc.Set("connectorVersion", "2.2.0");
   ngc_desc.Set("ngcVersion", "gap/0.1");
   ngc_desc.Set("protocol", "CUSTOM");
   ngc_desc.Set("specHash",

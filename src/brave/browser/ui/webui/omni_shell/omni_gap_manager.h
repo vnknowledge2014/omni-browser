@@ -29,7 +29,7 @@ class SimpleHostResolver;
 
 namespace omni_shell {
 
-// Per-Profile GraphProtocol (GAP v2.0.1) client & coordinator backed by the
+// Per-Profile GraphProtocol (GAP v2.2.0) client & coordinator backed by the
 // embedded Rust runtime (`libomni_gap_runtime.dylib`) + Chromium's
 // URLLoaderFactory (HTTP/2 + HTTP/3 QUIC, proxy/DoH/Tor, bypasses CORS),
 // managing gateways, /graphql, /graphql/stream, /mcp, /ag-ui, A2A discovery,
@@ -80,7 +80,7 @@ class OmniGapManager : public base::SupportsUserData::Data,
   void CancelStream(base::DictValue opts,
                     base::OnceCallback<void(base::DictValue)> cb);
 
-  // New GraphProtocol v2.0.1 native operations:
+  // New GraphProtocol v2.2.0 native operations:
   void Decide(base::DictValue opts,
               base::OnceCallback<void(base::DictValue)> cb);
   void SetTransportModes(base::DictValue opts,
@@ -115,6 +115,9 @@ class OmniGapManager : public base::SupportsUserData::Data,
 
   // OmniGapServer::Delegate:
   void OnGapServerEvent(base::DictValue event) override;
+  void SealGapArtifactAsync(
+      base::DictValue request,
+      base::OnceCallback<void(base::DictValue)> cb) override;
 
  private:
   class GapStreamJob;

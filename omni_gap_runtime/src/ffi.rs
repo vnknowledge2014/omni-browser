@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 
 use crate::connector::HostEmitFn;
 use crate::runtime::{
-    GAP_RUNTIME_VERSION, OmniGapEngine, validate_endpoint_uri_json, verify_receipt_static_json,
+    GAP_RUNTIME_VERSION, OmniGapEngine, seal_artifact_static_json,
+    validate_artifact_ref_static_json, validate_endpoint_uri_json, verify_receipt_static_json,
 };
 
 pub type OmniGapHostCallFn =
@@ -39,7 +40,7 @@ unsafe fn read_c_str(ptr: *const c_char) -> String {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn omni_gap_version() -> *const c_char {
-    static VERSION_BYTES: &[u8] = b"2.0.1\0";
+    static VERSION_BYTES: &[u8] = b"2.2.0\0";
     VERSION_BYTES.as_ptr().cast::<c_char>()
 }
 
@@ -233,6 +234,34 @@ pub extern "C" fn omni_gap_cua_doctor(
         to_c_string_ptr(engine.cua_doctor_json(&req))
     }))
     .unwrap_or_else(|_| to_c_string_ptr(json!({ "ok": false, "healthy": false, "error": "panic in cua_doctor" })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn omni_gap_seal_artifact(
+    handle: *mut c_void,
+    request_json: *const c_char,
+) -> *mut c_char {
+    catch_unwind(AssertUnwindSafe(|| {
+        let req = unsafe { read_c_str(request_json) };
+        if handle.is_null() {
+            to_c_string_ptr(seal_artifact_static_json(&req))
+        } else {
+            let engine = unsafe { &*handle.cast::<OmniGapEngine>() };
+            to_c_string_ptr(engine.seal_artifact_json(&req))
+        }
+    }))
+    .unwrap_or_else(|_| to_c_string_ptr(json!({ "ok": false, "error": "panic in omni_gap_seal_artifact" })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn omni_gap_validate_artifact_ref(request_json: *const c_char) -> *mut c_char {
+    catch_unwind(|| {
+        let req = unsafe { read_c_str(request_json) };
+        to_c_string_ptr(validate_artifact_ref_static_json(&req))
+    })
+    .unwrap_or_else(|_| {
+        to_c_string_ptr(json!({ "ok": false, "valid": false, "error": "panic in omni_gap_validate_artifact_ref" }))
+    })
 }
 
 #[unsafe(no_mangle)]

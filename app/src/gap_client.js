@@ -8,22 +8,22 @@ const dns = require('dns');
 const net = require('net');
 
 /**
- * GraphProtocol (GAP v2.0.1) Zero-Dependency Client, Discovery, System-1 Router,
- * GAPB v1 Binary Framing Helpers, M19 CUA Policies, M21 Adaptive Engine, and W3C VC v2.0 Receipt Verifier.
+ * GraphProtocol (GAP v2.2.0) Zero-Dependency Client, Discovery, System-1 Router,
+ * GAPB v1 Binary Framing Helpers, M19 CUA Policies, M21 Adaptive Engine, M22 A2A Lite & ArtifactRef, and W3C VC v2.0 Receipt Verifier.
  *
  * Designed for Electron Main (`electronNet.fetch` / `session.fetch` for native
  * Chromium HTTP/2 + HTTP/3 QUIC) and standalone Node unit tests (`globalThis.fetch`).
  */
 
-const GAP_PROTOCOL_VERSION = '2.0.1';
-const GAP_PROTOCOL_REV = 'd39280af';
+const GAP_PROTOCOL_VERSION = '2.2.0';
+const GAP_PROTOCOL_REV = 'cf8fba4a';
 const LOCAL_PEER_TRANSPORTS = Object.freeze(['unix', 'stdio', 'ssh', 'grpc', 'http']);
 const GAP_WIRE_VERSION = 'gap/0.1';
 const GAP_MCP_PROTOCOL_VERSION = '2026-07-28';
 const GAP_MCP_LEGACY_PROTOCOL_VERSION = '2025-11-25';
 const A2A_PROTOCOL_VERSION = '1.0';
 
-// M19/M20/M21 Semantic-First Computer Use, Security Hardening & Adaptive Engine constants (GAP v2.0.1).
+// M19/M20/M21/M22 Semantic-First Computer Use, Security Hardening, Adaptive Engine & ArtifactRef constants (GAP v2.2.0).
 const ADAPTIVE_VECTOR_QUANT_MODES = Object.freeze(['auto', 'float32', 'sq8', 'binary_1bit']);
 const ADAPTIVE_ENGINE_LIMITS = Object.freeze({
   minSelectivity: 0.0,
@@ -3721,6 +3721,198 @@ function extractCandidateTypeNames(searchPayload) {
   return [...names];
 }
 
+const FORBIDDEN_ARTIFACT_SCHEMES = Object.freeze(['data:', 'javascript:', 'about:', 'blob:']);
+const ARTIFACT_LIMITS = Object.freeze({
+  defaultTtlSecs: 300,
+  minTtlSecs: 10,
+  maxTtlSecs: 3600,
+  maxBytes: 16 * 1024 * 1024,
+  maxFilesOnDisk: 64,
+});
+const PNG_MAGIC_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function isBlake3Hex64(text) {
+  return typeof text === 'string' && text.length === 64 && /^[0-9a-fA-F]{64}$/.test(text);
+}
+
+function validateArtifactUri(uri) {
+  if (typeof uri !== 'string' || uri.length === 0) {
+    return { valid: false, reason: 'URI must be non-empty without whitespace or control characters' };
+  }
+  for (let i = 0; i < uri.length; i += 1) {
+    const code = uri.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f || /\s/.test(uri[i])) {
+      return { valid: false, reason: 'URI must be non-empty without whitespace or control characters' };
+    }
+  }
+  const lower = uri.toLowerCase();
+  if (FORBIDDEN_ARTIFACT_SCHEMES.some((s) => lower.startsWith(s))) {
+    return { valid: false, reason: 'inline data:/javascript:/about:/blob: URIs are forbidden (MED-002)' };
+  }
+  if (lower.startsWith('file:///')) {
+    const rawTail = uri.slice('file:///'.length);
+    const lowerTail = lower.slice('file:///'.length);
+    if (
+      !rawTail ||
+      rawTail.includes('\\') ||
+      rawTail.includes('?') ||
+      rawTail.includes('#') ||
+      lowerTail.includes('%2e') ||
+      lowerTail.includes('%00') ||
+      lowerTail.includes('%5c') ||
+      rawTail.split('/').some((seg) => seg === '..')
+    ) {
+      return {
+        valid: false,
+        reason: 'file:/// URI must be a non-empty normalized absolute path without .., query, fragment, or encoded traversal',
+      };
+    }
+    return { valid: true };
+  }
+  if (lower.startsWith('artifact://')) {
+    const rest = uri.slice('artifact://'.length);
+    if (
+      !rest ||
+      rest.startsWith('/') ||
+      rest.includes('@') ||
+      rest.includes('\\') ||
+      rest.split('/').some((seg) => seg === '..')
+    ) {
+      return { valid: false, reason: 'artifact:// URI must contain a non-empty path without userinfo or ..' };
+    }
+    return { valid: true };
+  }
+  if (lower.startsWith('https://')) {
+    const rest = uri.slice('https://'.length);
+    const authority = rest.split(/[/?#]/)[0] || '';
+    if (authority.includes('@')) {
+      return { valid: false, reason: 'embedded userinfo in https:// artifact URI is forbidden (INV-15)' };
+    }
+    const host = authority.startsWith('[')
+      ? authority.slice(1).split(']')[0] || ''
+      : authority.split(':')[0] || '';
+    if (!host) {
+      return { valid: false, reason: 'https:// artifact URI must include a non-empty host' };
+    }
+    return { valid: true };
+  }
+  return { valid: false, reason: 'URI scheme must be artifact://, file:///, or https://' };
+}
+
+function validateArtifactRef(ref) {
+  if (!ref || typeof ref !== 'object' || Array.isArray(ref)) {
+    return { valid: false, reason: 'artifact must be an object' };
+  }
+  const artifactId = String(ref.artifactId ?? ref.artifact_id ?? '');
+  if (!artifactId || artifactId.length > 128 || !/^[A-Za-z0-9._-]+$/.test(artifactId)) {
+    return { valid: false, reason: 'artifactId must be 1..=128 ASCII [A-Za-z0-9._-] characters' };
+  }
+  const uriRes = validateArtifactUri(ref.uri);
+  if (!uriRes.valid) return uriRes;
+  const mimeType = String(ref.mimeType ?? ref.mime_type ?? '');
+  if (!/^[A-Za-z0-9.+_-]+\/[A-Za-z0-9.+_-]+$/.test(mimeType)) {
+    return { valid: false, reason: 'mimeType must be a valid type/subtype MIME identifier' };
+  }
+  const digest = String(ref.blake3Digest ?? ref.blake3_digest ?? '');
+  if (!isBlake3Hex64(digest)) {
+    return { valid: false, reason: 'blake3Digest must be a 64-hex-character BLAKE3 digest' };
+  }
+  const ttlSecs = Number(ref.ttlSecs ?? ref.ttl_secs ?? 0);
+  if (!Number.isFinite(ttlSecs) || ttlSecs < 1) {
+    return { valid: false, reason: 'ttlSecs must be >= 1 second (MED-003)' };
+  }
+  if (ref.width !== undefined && ref.width !== null && Number(ref.width) < 1) {
+    return { valid: false, reason: 'width must be >= 1 when present' };
+  }
+  if (ref.height !== undefined && ref.height !== null && Number(ref.height) < 1) {
+    return { valid: false, reason: 'height must be >= 1 when present' };
+  }
+  if (ref.fps !== undefined && ref.fps !== null) {
+    const fps = Number(ref.fps);
+    if (!Number.isFinite(fps) || fps <= 0) {
+      return { valid: false, reason: 'fps must be finite and > 0 when present' };
+    }
+  }
+  const trustTier = String(ref.trustTier ?? ref.trust_tier ?? 'T2').toUpperCase();
+  if (!['T0', 'T1', 'T2'].includes(trustTier)) {
+    return { valid: false, reason: 'trustTier must be T0, T1, or T2' };
+  }
+  return { valid: true };
+}
+
+function parsePngDimensions(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 24) {
+    throw new Error('PNG payload too short for signature and IHDR');
+  }
+  if (!buf.subarray(0, 8).equals(PNG_MAGIC_BYTES)) {
+    throw new Error('Invalid PNG signature');
+  }
+  const ihdrLen = buf.readUInt32BE(8);
+  if (ihdrLen < 13 || buf.subarray(12, 16).toString('ascii') !== 'IHDR') {
+    throw new Error('Missing valid PNG IHDR chunk');
+  }
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  if (width < 1 || height < 1) {
+    throw new Error('PNG dimensions must be >= 1x1');
+  }
+  return { width, height };
+}
+
+function sealArtifactBufferToFile({ artifactsDir, pngBuffer, width, height, ttlSecs } = {}) {
+  const fs = require('fs');
+  const path = require('path');
+  if (!artifactsDir || typeof artifactsDir !== 'string') {
+    throw new Error('artifactsDir is required to seal ArtifactRef');
+  }
+  if (!Buffer.isBuffer(pngBuffer)) {
+    throw new Error('pngBuffer must be a Buffer');
+  }
+  if (pngBuffer.length > ARTIFACT_LIMITS.maxBytes) {
+    throw new Error(`Artifact PNG exceeds max size (${ARTIFACT_LIMITS.maxBytes} bytes)`);
+  }
+  const dims = parsePngDimensions(pngBuffer);
+  const effW = Number.isInteger(width) && width > 0 ? width : dims.width;
+  const effH = Number.isInteger(height) && height > 0 ? height : dims.height;
+  const effTtl = Math.min(
+    ARTIFACT_LIMITS.maxTtlSecs,
+    Math.max(ARTIFACT_LIMITS.minTtlSecs, Math.floor(Number(ttlSecs) || ARTIFACT_LIMITS.defaultTtlSecs))
+  );
+  fs.mkdirSync(artifactsDir, { recursive: true, mode: 0o700 });
+  if (fs.lstatSync(artifactsDir).isSymbolicLink()) {
+    throw new Error('artifactsDir must not be a symlink');
+  }
+  try {
+    fs.chmodSync(artifactsDir, 0o700);
+  } catch (_err) {}
+  const resolvedDir = fs.realpathSync(artifactsDir);
+  const artifactId = `shot_${crypto.randomUUID().replace(/-/g, '')}`;
+  const filePath = path.join(resolvedDir, `${artifactId}.png`);
+  fs.writeFileSync(filePath, pngBuffer, { mode: 0o600, flag: 'wx' });
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch (_err) {}
+  const normPath = filePath.replace(/\\/g, '/');
+  const uri = normPath.startsWith('/') ? `file://${normPath}` : `file:///${normPath}`;
+  const artifact = {
+    artifactId,
+    uri,
+    mimeType: 'image/png',
+    byteSize: pngBuffer.length,
+    blake3Digest: blake3Hex(pngBuffer),
+    width: effW,
+    height: effH,
+    ttlSecs: effTtl,
+    trustTier: 'T2',
+    expiresAt: new Date(Date.now() + effTtl * 1000).toISOString(),
+  };
+  const check = validateArtifactRef(artifact);
+  if (!check.valid) {
+    throw new Error(check.reason || 'ArtifactRef validation failed');
+  }
+  return artifact;
+}
+
 module.exports = {
   GAP_PROTOCOL_VERSION,
   GAP_WIRE_VERSION,
@@ -3805,4 +3997,9 @@ module.exports = {
   LOCAL_PEER_TRANSPORTS,
   normalizeLocalPeersConfig,
   validateLocalPeersConfig,
+  FORBIDDEN_ARTIFACT_SCHEMES,
+  ARTIFACT_LIMITS,
+  validateArtifactUri,
+  validateArtifactRef,
+  sealArtifactBufferToFile,
 };

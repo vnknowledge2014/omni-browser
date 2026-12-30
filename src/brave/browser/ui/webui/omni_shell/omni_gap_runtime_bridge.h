@@ -16,7 +16,7 @@
 namespace omni_shell {
 
 // Dynamically loads `libomni_gap_runtime.dylib` (`RTLD_NOW | RTLD_LOCAL`) to
-// embed GraphProtocol (GAP v2.0.1) inside Omni Browser without symbol clashes
+// embed GraphProtocol (GAP v2.2.0) inside Omni Browser without symbol clashes
 // with Chromium's SQLite or BoringSSL.
 //
 // All blocking Rust calls run on Chromium's `ThreadPool` while Rust
@@ -64,6 +64,9 @@ class OmniGapRuntimeBridge {
                             base::OnceCallback<void(base::DictValue)> cb);
   void CuaDoctorAsync(base::DictValue request,
                       base::OnceCallback<void(base::DictValue)> cb);
+  void SealArtifactAsync(base::DictValue request,
+                         base::OnceCallback<void(base::DictValue)> cb);
+  base::DictValue ValidateArtifactRef(const base::DictValue& artifact) const;
 
  private:
   std::shared_ptr<SharedCore> core_;

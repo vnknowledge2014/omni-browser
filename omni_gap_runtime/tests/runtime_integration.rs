@@ -93,8 +93,8 @@ fn embedded_gateway_executes_host_queries_decides_and_toggles_transports() {
     *engine_slot.lock().unwrap() = Some(Arc::clone(&engine));
 
     let status = engine.get_status_json();
-    assert_eq!(status["gapVersion"], "2.0.1");
-    assert_eq!(status["runtimeEngine"], "rust-embedded-v2.0");
+    assert_eq!(status["gapVersion"], "2.2.0");
+    assert_eq!(status["runtimeEngine"], "rust-embedded-v2.2");
     assert_eq!(status["securityHardening"]["milestone"], "M20");
     assert_eq!(status["securityHardening"]["revision"], "M20-r7..r12");
     assert_eq!(status["securityHardening"]["zeroUnsafeProduction"], true);
@@ -531,8 +531,8 @@ fn adaptive_engine_m21_and_fragment_bomb_guards() {
 
     let engine = OmniGapEngine::new(&cfg.to_string(), None).unwrap();
     let status = engine.get_status_json();
-    assert_eq!(status["gapVersion"], "2.0.1");
-    assert_eq!(status["runtimeEngine"], "rust-embedded-v2.0");
+    assert_eq!(status["gapVersion"], "2.2.0");
+    assert_eq!(status["runtimeEngine"], "rust-embedded-v2.2");
     assert_eq!(status["adaptiveEngine"]["bloomSemiJoin"], false);
     assert_eq!(status["adaptiveEngine"]["idempotencyShield"], true);
     assert_eq!(status["adaptiveEngine"]["quantizedVectorMode"], "sq8");
@@ -623,7 +623,7 @@ fn describe_metadata_and_cedar_inv05_peer_filtering() {
     use omni_gap_runtime::runtime::{default_cedar_policy_str, transport_origin_cedar_schema_str};
 
     let ops = build_browser_operations();
-    assert_eq!(ops.len(), 20);
+    assert_eq!(ops.len(), 21);
     for op in &ops {
         assert!(op.input_schema.is_some(), "missing input_schema on {}", op.name);
         assert!(!op.examples.is_empty(), "missing examples on {}", op.name);
@@ -664,7 +664,10 @@ fn describe_metadata_and_cedar_inv05_peer_filtering() {
         .enable_all()
         .build()
         .unwrap();
-    let connector = OmniBrowserConnector::new(Arc::new(HostDispatcher::new(None)));
+    let connector = OmniBrowserConnector::new(
+        Arc::new(HostDispatcher::new(None)),
+        std::env::temp_dir(),
+    );
     let desc_resp = rt
         .block_on(connector.describe(
             DescribeRequest::default(),
@@ -927,7 +930,7 @@ fn declarative_local_unix_peer_mounts_enforces_t2_and_spotlights_output() {
     });
     let engine = OmniGapEngine::new(&cfg.to_string(), None).unwrap();
     let status = engine.get_status_json();
-    assert_eq!(status["securityHardening"]["graphProtocolRev"], "d39280af");
+    assert_eq!(status["securityHardening"]["graphProtocolRev"], "cf8fba4a");
     assert_eq!(status["securityHardening"]["fips204Patched"], true);
     assert_eq!(status["securityHardening"]["declarativeLocalPeers"], true);
     assert_eq!(status["localPeers"]["mountedCount"], 1, "{status}");
@@ -1002,7 +1005,7 @@ fn local_peers_doctor_enforces_sec062_fed020_and_ssh_injection_guards() {
         .to_string(),
     );
     assert_eq!(doc_ok["healthy"], Value::Bool(true), "{doc_ok}");
-    assert_eq!(doc_ok["graphProtocolRev"], "d39280af");
+    assert_eq!(doc_ok["graphProtocolRev"], "cf8fba4a");
     assert_eq!(doc_ok["checks"][0]["status"], "ok", "{doc_ok}");
     assert_eq!(doc_ok["checks"][1]["status"], "warn", "{doc_ok}");
 
@@ -1274,4 +1277,137 @@ fn discover_local_sockets_finds_sibling_and_skips_self_and_symlinks() {
     engine.shutdown();
     drop(_music_listener);
     let _ = std::fs::remove_dir_all(&run_dir);
+}
+
+#[test]
+fn v220_a2a_lite_and_screenshot_artifact_ref_end_to_end() {
+    use omni_gap_runtime::runtime::validate_artifact_ref_static_json;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    // Minimal valid 1x1 PNG (68 bytes).
+    const TINY_PNG_B64: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let png_bytes = gap_sec::crypto::base64_decode(TINY_PNG_B64).unwrap();
+    let expected_blake3 = blake3::hash(&png_bytes).to_hex().to_string();
+
+    let state_dir = TempDir::new().unwrap();
+    let cfg = json!({
+        "stateDir": state_dir.path().to_str().unwrap(),
+        "responseCacheEnabled": false,
+    });
+    let engine_slot: Arc<std::sync::Mutex<Option<Arc<OmniGapEngine>>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let slot_clone = Arc::clone(&engine_slot);
+    let emitter: HostEmitFn = Arc::new(move |req_id, op, args| {
+        let eng = slot_clone.lock().unwrap().clone().unwrap();
+        let reply = match op.as_str() {
+            "browser_captureScreenshot" => json!({
+                "ok": true,
+                "tabId": args.get("tabId").and_then(Value::as_str).unwrap_or("tab-1"),
+                "url": "https://example.org",
+                "title": "Example",
+                "fullPage": args.get("fullPage").and_then(Value::as_bool).unwrap_or(false),
+                "pngBase64": format!("data:image/png;base64,{TINY_PNG_B64}"),
+                "untrusted": true
+            }),
+            _ => json!({ "ok": true }),
+        };
+        eng.host_reply(req_id, true, &reply.to_string());
+    });
+
+    let engine = Arc::new(OmniGapEngine::new(&cfg.to_string(), Some(emitter)).unwrap());
+    *engine_slot.lock().unwrap() = Some(Arc::clone(&engine));
+
+    let status = engine.get_status_json();
+    assert_eq!(status["gapVersion"], "2.2.0");
+    assert_eq!(status["runtimeEngine"], "rust-embedded-v2.2");
+    assert_eq!(status["a2a"]["runtimeProfile"], "lite");
+    assert_eq!(status["a2a"]["fleetIntrospectionEnabled"], false);
+    assert_eq!(status["artifactPolicy"]["digestAlgorithm"], "blake3");
+    assert_eq!(status["securityHardening"]["m22A2aLiteProfile"], true);
+    assert_eq!(status["securityHardening"]["m22ArtifactRefEnabled"], true);
+    assert_eq!(status["securityHardening"]["windowsUdsStubParity"], true);
+
+    let doc = engine.cua_doctor_json(&json!({ "action": "doctor", "profile": "dev" }).to_string());
+    assert_eq!(doc["ok"], true, "{doc}");
+    assert_eq!(doc["healthy"], true, "{doc}");
+    let checks = doc["checks"].as_array().unwrap();
+    assert!(checks.iter().any(|c| c["id"] == "a2a.profile" && c["ok"] == true), "{doc}");
+    assert!(checks.iter().any(|c| c["id"] == "artifact.policy" && c["ok"] == true), "{doc}");
+
+    // End-to-end GraphQL browser_captureScreenshot -> ArtifactRef with zero inline base64
+    let gq = engine.execute_json(
+        &json!({
+            "query": "query { browser_captureScreenshot(tabId: \"tab-1\", fullPage: false, ttlSecs: 120) { ok tabId url title fullPage untrusted artifact { artifactId uri mimeType byteSize blake3Digest width height ttlSecs trustTier expiresAt } } }"
+        })
+        .to_string(),
+    );
+    assert_eq!(gq["ok"], true, "{gq}");
+    let raw_str = gq.to_string();
+    assert!(!raw_str.contains("data:image/png"), "must not leak data: URI on wire: {raw_str}");
+    assert!(!raw_str.contains(TINY_PNG_B64), "must not leak base64 payload on wire: {raw_str}");
+
+    let row = &gq["data"]["browser_captureScreenshot"];
+    assert_eq!(row["ok"], true, "{row}");
+    let art = &row["artifact"];
+    let uri = art["uri"].as_str().unwrap();
+    assert!(uri.starts_with("file:///"), "expected file:/// URI: {uri}");
+    assert_eq!(art["mimeType"], "image/png");
+    assert_eq!(art["byteSize"], png_bytes.len() as u64);
+    assert_eq!(art["blake3Digest"], expected_blake3);
+    assert_eq!(art["width"], 1);
+    assert_eq!(art["height"], 1);
+    assert_eq!(art["ttlSecs"], 120);
+    assert_eq!(art["trustTier"], "T2");
+    assert!(!art["expiresAt"].as_str().unwrap_or("").is_empty());
+
+    let local_path = uri.strip_prefix("file://").unwrap();
+    let mode = std::fs::metadata(local_path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "artifact PNG must be mode 0600, got {mode:o}");
+
+    // Static validator accepts the sealed ArtifactRef and rejects adversarial inputs
+    let ok_val = validate_artifact_ref_static_json(&json!({ "artifact": art }).to_string());
+    assert_eq!(ok_val["valid"], true, "{ok_val}");
+
+    for bad_uri in [
+        format!("data:image/png;base64,{TINY_PNG_B64}"),
+        "javascript:alert(1)".to_owned(),
+        "blob:https://example.org/id".to_owned(),
+        "file:///tmp/../etc/passwd".to_owned(),
+        "https://user:pass@example.org/a.png".to_owned(),
+    ] {
+        let mut bad = art.clone();
+        bad["uri"] = Value::String(bad_uri.clone());
+        let v = validate_artifact_ref_static_json(&bad.to_string());
+        assert_eq!(v["valid"], false, "expected rejection for {bad_uri}: {v}");
+    }
+
+    let mut bad_digest = art.clone();
+    bad_digest["blake3Digest"] = Value::String("not-a-hex-digest".to_owned());
+    assert_eq!(
+        validate_artifact_ref_static_json(&bad_digest.to_string())["valid"],
+        false
+    );
+
+    let mut bad_ttl = art.clone();
+    bad_ttl["ttlSecs"] = json!(0);
+    assert_eq!(
+        validate_artifact_ref_static_json(&bad_ttl.to_string())["valid"],
+        false
+    );
+
+    // seal_artifact rejects non-PNG bytes and path escapes outside artifacts/
+    let non_png = engine.seal_artifact_json(
+        &json!({ "pngBase64": "bm90LWEtcG5n" }).to_string(),
+    );
+    assert_eq!(non_png["ok"], false, "{non_png}");
+
+    let outside = state_dir.path().join("outside.png");
+    std::fs::write(&outside, &png_bytes).unwrap();
+    let escape = engine.seal_artifact_json(
+        &json!({ "filePath": outside.to_str().unwrap() }).to_string(),
+    );
+    assert_eq!(escape["ok"], false, "must reject path outside artifacts/: {escape}");
+
+    engine.shutdown();
 }

@@ -193,7 +193,7 @@ PYEOF
     if command -v install_name_tool >/dev/null 2>&1; then
       install_name_tool -id "@rpath/libomni_gap_runtime.dylib" "${CONTENTS_DIR}/Frameworks/libomni_gap_runtime.dylib" >/dev/null 2>&1 || true
     fi
-    echo "  -> Bundled GraphProtocol v2.0.1 runtime: Contents/Frameworks/libomni_gap_runtime.dylib"
+    echo "  -> Bundled GraphProtocol v2.2.0 runtime: Contents/Frameworks/libomni_gap_runtime.dylib"
   else
     echo "  -> WARNING: libomni_gap_runtime.dylib not found in target/release or app/native!" >&2
   fi

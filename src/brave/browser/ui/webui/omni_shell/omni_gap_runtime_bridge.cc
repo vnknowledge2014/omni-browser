@@ -61,6 +61,8 @@ struct RuntimeApi {
   FnVerifyReceipt verify_receipt = nullptr;
   FnHandleJson invalidate_cache = nullptr;
   FnHandleJson cua_doctor = nullptr;
+  FnHandleJson seal_artifact = nullptr;
+  FnVerifyReceipt validate_artifact_ref = nullptr;
   FnFreeString free_string = nullptr;
 
   bool IsComplete() const {
@@ -88,7 +90,7 @@ base::DictValue ParseOwnedJsonDict(RuntimeApi* api, char* raw) {
   base::DictValue out;
   if (!raw) {
     out.Set("ok", false);
-    out.Set("error", "Null JSON returned from GAP v1.3.0 runtime");
+    out.Set("error", "Null JSON returned from GAP v2.2.0 runtime");
     return out;
   }
   std::string str(raw);
@@ -101,7 +103,7 @@ base::DictValue ParseOwnedJsonDict(RuntimeApi* api, char* raw) {
     return std::move(*parsed);
   }
   out.Set("ok", false);
-  out.Set("error", "Malformed JSON returned from GAP v1.3.0 runtime");
+  out.Set("error", "Malformed JSON returned from GAP v2.2.0 runtime");
   return out;
 }
 
@@ -270,6 +272,10 @@ bool OmniGapRuntimeBridge::Initialize(const base::FilePath& state_dir,
         dlsym(handle, "omni_gap_invalidate_cache"));
     api->cua_doctor = reinterpret_cast<FnHandleJson>(
         dlsym(handle, "omni_gap_cua_doctor"));
+    api->seal_artifact = reinterpret_cast<FnHandleJson>(
+        dlsym(handle, "omni_gap_seal_artifact"));
+    api->validate_artifact_ref = reinterpret_cast<FnVerifyReceipt>(
+        dlsym(handle, "omni_gap_validate_artifact_ref"));
     api->free_string =
         reinterpret_cast<FnFreeString>(dlsym(handle, "omni_gap_free_string"));
 
@@ -283,7 +289,7 @@ bool OmniGapRuntimeBridge::Initialize(const base::FilePath& state_dir,
 
   if (!api->IsComplete()) {
     last_error_ =
-        "libomni_gap_runtime.dylib not found or missing expected exports; using C++ v2.0.1 fallback";
+        "libomni_gap_runtime.dylib not found or missing expected exports; using C++ v2.2.0 fallback";
     return false;
   }
 
@@ -346,7 +352,7 @@ base::DictValue OmniGapRuntimeBridge::ValidateEndpointUri(
     base::DictValue res;
     res.Set("ok", false);
     res.Set("valid", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     return res;
   }
   char* raw = core_->api->validate_endpoint_uri(raw_uri.c_str());
@@ -359,7 +365,7 @@ void OmniGapRuntimeBridge::ExecuteAsync(
   if (!IsLoaded()) {
     base::DictValue res;
     res.Set("ok", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -372,7 +378,7 @@ void OmniGapRuntimeBridge::ExecuteAsync(
                 !core->engine_handle) {
               base::DictValue res;
               res.Set("ok", false);
-              res.Set("error", "Rust GAP v2.0.1 runtime inactive");
+              res.Set("error", "Rust GAP v2.2.0 runtime inactive");
               return res;
             }
             char* raw = core->api->execute(core->engine_handle, json_req.c_str());
@@ -388,7 +394,7 @@ void OmniGapRuntimeBridge::DecideAsync(
   if (!IsLoaded()) {
     base::DictValue res;
     res.Set("ok", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -401,7 +407,7 @@ void OmniGapRuntimeBridge::DecideAsync(
                 !core->engine_handle) {
               base::DictValue res;
               res.Set("ok", false);
-              res.Set("error", "Rust GAP v2.0.1 runtime inactive");
+              res.Set("error", "Rust GAP v2.2.0 runtime inactive");
               return res;
             }
             char* raw = core->api->decide(core->engine_handle, json_req.c_str());
@@ -416,7 +422,7 @@ void OmniGapRuntimeBridge::GetStatusAsync(
   if (!IsLoaded()) {
     base::DictValue res;
     res.Set("ok", true);
-    res.Set("gapVersion", "2.0.1");
+    res.Set("gapVersion", "2.2.0");
     res.Set("runtimeEngine", "cpp-fallback-v2.0");
     std::move(cb).Run(std::move(res));
     return;
@@ -429,7 +435,7 @@ void OmniGapRuntimeBridge::GetStatusAsync(
                 !core->engine_handle) {
               base::DictValue res;
               res.Set("ok", true);
-              res.Set("gapVersion", "2.0.1");
+              res.Set("gapVersion", "2.2.0");
               res.Set("runtimeEngine", "cpp-fallback-v2.0");
               return res;
             }
@@ -446,7 +452,7 @@ void OmniGapRuntimeBridge::SetTransportModesAsync(
   if (!IsLoaded()) {
     base::DictValue res;
     res.Set("ok", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -459,7 +465,7 @@ void OmniGapRuntimeBridge::SetTransportModesAsync(
                 !core->engine_handle) {
               base::DictValue res;
               res.Set("ok", false);
-              res.Set("error", "Rust GAP v2.0.1 runtime inactive");
+              res.Set("error", "Rust GAP v2.2.0 runtime inactive");
               return res;
             }
             char* raw = core->api->set_transport_modes(core->engine_handle,
@@ -476,7 +482,7 @@ void OmniGapRuntimeBridge::LanPairingAsync(
   if (!IsLoaded()) {
     base::DictValue res;
     res.Set("ok", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -489,7 +495,7 @@ void OmniGapRuntimeBridge::LanPairingAsync(
                 !core->engine_handle) {
               base::DictValue res;
               res.Set("ok", false);
-              res.Set("error", "Rust GAP v2.0.1 runtime inactive");
+              res.Set("error", "Rust GAP v2.2.0 runtime inactive");
               return res;
             }
             char* raw =
@@ -507,7 +513,7 @@ void OmniGapRuntimeBridge::VerifyReceiptAsync(
     base::DictValue res;
     res.Set("ok", false);
     res.Set("valid", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -536,7 +542,7 @@ void OmniGapRuntimeBridge::InvalidateCacheAsync(
   if (!IsLoaded()) {
     base::DictValue res;
     res.Set("ok", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -548,7 +554,7 @@ void OmniGapRuntimeBridge::InvalidateCacheAsync(
                 !core->engine_handle) {
               base::DictValue res;
               res.Set("ok", false);
-              res.Set("error", "Rust GAP v2.0.1 runtime inactive");
+              res.Set("error", "Rust GAP v2.2.0 runtime inactive");
               return res;
             }
             char* raw =
@@ -566,7 +572,7 @@ void OmniGapRuntimeBridge::CuaDoctorAsync(
     base::DictValue res;
     res.Set("ok", false);
     res.Set("healthy", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -589,6 +595,53 @@ void OmniGapRuntimeBridge::CuaDoctorAsync(
           },
           core_, std::move(payload)),
       std::move(cb));
+}
+
+void OmniGapRuntimeBridge::SealArtifactAsync(
+    base::DictValue request,
+    base::OnceCallback<void(base::DictValue)> cb) {
+  if (!IsLoaded()) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded for ArtifactRef sealing");
+    std::move(cb).Run(std::move(res));
+    return;
+  }
+  std::string payload = SerializeValue(request);
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock()},
+      base::BindOnce(
+          [](std::shared_ptr<SharedCore> core, std::string json_req) {
+            if (!core || !core->active.load(std::memory_order_acquire) ||
+                !core->api || !core->api->seal_artifact) {
+              base::DictValue res;
+              res.Set("ok", false);
+              res.Set("error",
+                      "omni_gap_seal_artifact unavailable in loaded runtime");
+              return res;
+            }
+            char* raw = core->api->seal_artifact(core->engine_handle,
+                                                 json_req.c_str());
+            return ParseOwnedJsonDict(core->api.get(), raw);
+          },
+          core_, std::move(payload)),
+      std::move(cb));
+}
+
+base::DictValue OmniGapRuntimeBridge::ValidateArtifactRef(
+    const base::DictValue& artifact) const {
+  if (!IsLoaded() || !core_ || !core_->api ||
+      !core_->api->validate_artifact_ref) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("valid", false);
+    res.Set("error",
+            "omni_gap_validate_artifact_ref unavailable in loaded runtime");
+    return res;
+  }
+  std::string payload = SerializeValue(artifact);
+  char* raw = core_->api->validate_artifact_ref(payload.c_str());
+  return ParseOwnedJsonDict(core_->api.get(), raw);
 }
 
 }  // namespace omni_shell

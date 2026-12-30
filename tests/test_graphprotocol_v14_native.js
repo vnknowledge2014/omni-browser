@@ -28,7 +28,7 @@ const { GapSidecarBridge } = require('../app/src/gap_sidecar_bridge');
 const { GapBrowserServer } = require('../app/src/gap_browser_server');
 
 test('GAP v1.4.1 GAPB v1 binary header codec & fail-closed validation', () => {
-  assert.equal(GAP_PROTOCOL_VERSION, '2.0.1');
+  assert.equal(GAP_PROTOCOL_VERSION, '2.2.0');
   assert.equal(GAPB_MAGIC, 'GAPB');
   assert.equal(GAPB_VERSION_V1, 1);
   assert.equal(GAPB_HEADER_LEN, 10);
@@ -112,8 +112,8 @@ test('Live GapSidecarBridge (GAP v1.4.1 M17): ThreadPerCore, OperationCache, Pre
 
     const status = await bridge.getStatus();
     assert.equal(status.ok, true);
-    assert.equal(status.gapVersion, '2.0.1');
-    assert.equal(status.runtimeEngine, 'rust-embedded-v2.0');
+    assert.equal(status.gapVersion, '2.2.0');
+    assert.equal(status.runtimeEngine, 'rust-embedded-v2.2');
     assert.equal(status.runtimeProfile.topology, 'thread_per_core');
     assert.equal(status.runtimeProfile.effectiveShards, 2);
     assert.equal(status.runtimeProfile.waitStrategy, 'adaptive');
@@ -163,7 +163,7 @@ test('GapBrowserServer fallback & Cross-Platform UI / C++ GAP v1.4.1 Contracts',
     hostCallbacks: { listTabs: async () => [] },
   });
   const srvStatus = srv.getStatus();
-  assert.equal(srvStatus.gapVersion, '2.0.1');
+  assert.equal(srvStatus.gapVersion, '2.2.0');
   assert.equal(srvStatus.wireFraming.gapbMagic, 'GAPB');
   assert.equal(srvStatus.wireFraming.gapbVersion, 1);
 

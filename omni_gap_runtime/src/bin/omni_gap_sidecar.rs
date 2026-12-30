@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use omni_gap_runtime::connector::HostEmitFn;
 use omni_gap_runtime::runtime::{
-    OmniGapEngine, validate_endpoint_uri_json, verify_receipt_static_json,
+    OmniGapEngine, seal_artifact_static_json, validate_artifact_ref_static_json,
+    validate_endpoint_uri_json, verify_receipt_static_json,
 };
 use serde_json::{Value, json};
 
@@ -117,6 +118,28 @@ fn main() {
                     &stdout_lock,
                     json!({ "type": "response", "id": id, "result": res }),
                 );
+            }
+            "validate_artifact_ref" => {
+                let res = validate_artifact_ref_static_json(&payload_str);
+                write_ndjson(
+                    &stdout_lock,
+                    json!({ "type": "response", "id": id, "result": res }),
+                );
+            }
+            "seal_artifact" => {
+                let eng_opt = engine.as_ref().map(Arc::clone);
+                let out_clone = Arc::clone(&stdout_lock);
+                std::thread::spawn(move || {
+                    let result = if let Some(eng) = eng_opt {
+                        eng.seal_artifact_json(&payload_str)
+                    } else {
+                        seal_artifact_static_json(&payload_str)
+                    };
+                    write_ndjson(
+                        &out_clone,
+                        json!({ "type": "response", "id": id, "result": result }),
+                    );
+                });
             }
             "execute" | "decide" | "get_status" | "set_transport_modes" | "lan_pairing" | "invalidate_cache" | "cua_doctor" => {
                 let Some(eng) = engine.as_ref().map(Arc::clone) else {

@@ -46,7 +46,7 @@ async function startMockJsonServer(handler) {
 }
 
 test('GAP v1.4.1 M18 System-1 v2 constants & provider normalization', () => {
-  assert.equal(GAP_PROTOCOL_VERSION, '2.0.1');
+  assert.equal(GAP_PROTOCOL_VERSION, '2.2.0');
   assert.equal(LAYA_SERVE_VEGA_MAX_LEN, 73728);
   assert.deepEqual(SYSTEM1_PQC_TLS_MODES, [
     'hybrid_preferred',
@@ -297,7 +297,7 @@ test('Live GapSidecarBridge (GAP v1.4.1 M18): system1Capabilities & exact 2-key 
 
     const status = await bridge.getStatus();
     assert.equal(status.ok, true);
-    assert.equal(status.gapVersion, '2.0.1');
+    assert.equal(status.gapVersion, '2.2.0');
     assert.equal(status.system1Capabilities?.protocolRevision, 'm18-s1-decision-v2');
     assert.equal(status.system1Capabilities?.noulCriteriaExactTrueFalse, true);
     assert.equal(status.system1Capabilities?.vegaMaxLen, 73728);
@@ -360,7 +360,7 @@ test('GapBrowserServer fallback & Cross-Platform UI / C++ GAP v1.4.1 M18 Contrac
     hostCallbacks: { listTabs: async () => [] },
   });
   const srvStatus = srv.getStatus();
-  assert.equal(srvStatus.gapVersion, '2.0.1');
+  assert.equal(srvStatus.gapVersion, '2.2.0');
   assert.equal(srvStatus.system1Capabilities?.protocolRevision, 'm18-s1-decision-v2');
   assert.equal(srvStatus.system1Capabilities?.noulCriteriaExactTrueFalse, true);
   assert.equal(srvStatus.system1Capabilities?.vegaMaxLen, 73728);

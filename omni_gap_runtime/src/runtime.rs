@@ -53,10 +53,11 @@ use gap_server::{EmbeddedGateway, EmbeddedGatewayBuilder, TransportModeControlle
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::artifact::{artifact_policy_json, seal_screenshot_artifact_value, validate_artifact_ref_json};
 use crate::connector::{HostDispatcher, HostEmitFn, OmniBrowserConnector};
 
-pub const GAP_RUNTIME_VERSION: &str = "2.0.1";
-pub const GAP_PROTOCOL_REV: &str = "d39280af";
+pub const GAP_RUNTIME_VERSION: &str = "2.2.0";
+pub const GAP_PROTOCOL_REV: &str = "cf8fba4a";
 
 const DECLARATIVE_PEER_TRANSPORTS: &[&str] = &["unix", "stdio", "ssh", "grpc", "http"];
 const RESERVED_BRANCH_IDS: &[&str] = &["browser", "browser_cua", "computer_cua"];
@@ -1350,6 +1351,7 @@ pub struct OmniGapEngine {
     _bearer_token: String,
     response_cache_enabled: bool,
     hardware_profile: HardwareProfile,
+    a2a_runtime_profile: String,
     cua_config: CuaRuntimeConfig,
     cua_kill_switch: AtomicBool,
     sas_nonces: std::sync::Mutex<BTreeMap<String, [u8; 32]>>,
@@ -1471,6 +1473,18 @@ impl OmniGapEngine {
         let hardware_profile = HardwareProfile::detect();
         let adaptive_engine = parse_adaptive_engine_config(&cfg_val);
         let adaptive_quant_mode = vector_quant_mode_str(adaptive_engine.quantized_vector_mode);
+
+        let a2a_runtime_profile = match cfg_val
+            .get("a2a")
+            .and_then(|v| v.get("runtimeProfile").or_else(|| v.get("runtime_profile")))
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("enterprise") => "enterprise".to_owned(),
+            Some("lite") | None | Some("") => "lite".to_owned(),
+            Some(_) => "lite".to_owned(),
+        };
 
         let cua_config = parse_cua_config(&cfg_val);
         let mut cua_branches_toml = String::new();
@@ -1600,6 +1614,9 @@ semi_join_selectivity_threshold = {eng_selectivity}
 bloom_fpr = {eng_bloom_fpr}
 max_bloom_bytes = {eng_max_bloom_bytes}
 
+[a2a]
+runtime_profile = "{a2a_runtime_profile}"
+
 [[api_keys]]
 id = "omni-browser-local"
 key_hash = "{key_hash}"
@@ -1681,7 +1698,7 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             let gap_cfg =
                 GapConfig::from_toml_str(&full_toml).map_err(|e| format!("GapConfig error: {e}"))?;
             let dispatcher = Arc::new(HostDispatcher::new(emitter.clone()));
-            let connector = OmniBrowserConnector::new(Arc::clone(&dispatcher));
+            let connector = OmniBrowserConnector::new(Arc::clone(&dispatcher), state_dir.clone());
             let gateway = rt.block_on(async {
                 EmbeddedGatewayBuilder::from_config(gap_cfg)
                     .with_base_dir(&state_dir)
@@ -1767,6 +1784,7 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             _bearer_token: bearer_token,
             response_cache_enabled,
             hardware_profile,
+            a2a_runtime_profile,
             cua_config,
             cua_kill_switch: AtomicBool::new(false),
             sas_nonces: std::sync::Mutex::new(BTreeMap::new()),
@@ -1849,12 +1867,13 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
         #[cfg(unix)]
         {
             let dispatcher = Arc::clone(&self.dispatcher);
+            let state_dir_for_uds = self.state_dir.clone();
             let target_for_bind = target.clone();
             let bind_res = self.rt.block_on(async move {
                 let listener = gap_ngc_sdk::uds::bind_secure_uds(&target_for_bind)?;
                 let owner_uid = gap_ngc_sdk::uds::socket_owner_uid(&target_for_bind)?;
                 let core = Arc::new(gap_ngc_sdk::core::ServerCore::new(
-                    OmniBrowserConnector::new(dispatcher),
+                    OmniBrowserConnector::new(dispatcher, state_dir_for_uds),
                     gap_ngc_sdk::core::ServerConfig::default(),
                 ));
                 let cancel = gap_ngc_sdk::uds::CancellationToken::new();
@@ -2188,6 +2207,9 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             "submitTaskBounded": true,
             "facadeLimitsPropagated": true,
             "foreachPersistedLimits": true,
+            "m22A2aLiteProfile": self.a2a_runtime_profile == "lite",
+            "m22ArtifactRefEnabled": true,
+            "windowsUdsStubParity": true,
         });
 
         let subgraph_uds_json = match self.subgraph_uds.lock() {
@@ -2280,8 +2302,15 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
         json!({
             "ok": true,
             "gapVersion": GAP_RUNTIME_VERSION,
-            "runtimeEngine": "rust-embedded-v2.0",
+            "runtimeEngine": "rust-embedded-v2.2",
             "stateDir": self.state_dir.display().to_string(),
+            "a2a": {
+                "runtimeProfile": self.a2a_runtime_profile,
+                "fleetIntrospectionEnabled": false,
+                "specVersion": "PROF-001..PROF-008",
+                "milestone": "M22",
+            },
+            "artifactPolicy": artifact_policy_json(),
             "snapshotGeneration": snap_gen,
             "snapshotCache": {
                 "fromCache": snap_status.from_cache,
@@ -2865,6 +2894,25 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             )
         }));
 
+        let a2a_ok = self.a2a_runtime_profile == "lite" || self.a2a_runtime_profile == "enterprise";
+        if !a2a_ok {
+            all_ok = false;
+        }
+        checks.push(json!({
+            "id": "a2a.profile",
+            "ok": a2a_ok,
+            "message": format!(
+                "A2A runtime_profile = `{}` (fleet_introspection = false)",
+                self.a2a_runtime_profile
+            )
+        }));
+
+        checks.push(json!({
+            "id": "artifact.policy",
+            "ok": true,
+            "message": "ArtifactRef (MED-001..003) active: BLAKE3 + TTL + 0600 storage, inline data:/javascript:/about:/blob: URIs forbidden"
+        }));
+
         json!({
             "ok": true,
             "healthy": all_ok,
@@ -2873,6 +2921,19 @@ scopes = ["read", "read:all", "write", "mutate:run", "tasks:decide", "admin:sche
             "killSwitchTripped": kill_tripped,
             "checks": checks
         })
+    }
+
+    pub fn seal_artifact_json(&self, req_json: &str) -> Value {
+        let req: Value = match serde_json::from_str(req_json) {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({
+                    "ok": false,
+                    "error": format!("invalid seal_artifact JSON: {e}")
+                });
+            }
+        };
+        seal_screenshot_artifact_value(&self.state_dir, &req)
     }
 
     pub fn set_transport_modes_json(&self, modes_json: &str) -> Value {
@@ -3215,6 +3276,34 @@ impl Drop for OmniGapEngine {
     fn drop(&mut self) {
         self.stop_subgraph_uds();
     }
+}
+
+pub fn seal_artifact_static_json(req_json: &str) -> Value {
+    let req: Value = match serde_json::from_str(req_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return json!({
+                "ok": false,
+                "error": format!("invalid seal_artifact JSON: {e}")
+            });
+        }
+    };
+    let Some(state_dir_raw) = req
+        .get("stateDir")
+        .or_else(|| req.get("state_dir"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return json!({
+            "ok": false,
+            "error": "seal_artifact requires non-empty `stateDir`"
+        });
+    };
+    seal_screenshot_artifact_value(&PathBuf::from(state_dir_raw), &req)
+}
+
+pub fn validate_artifact_ref_static_json(req_json: &str) -> Value {
+    validate_artifact_ref_json(req_json)
 }
 
 pub fn validate_endpoint_uri_json(raw: &str) -> Value {

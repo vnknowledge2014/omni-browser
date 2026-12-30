@@ -52,7 +52,7 @@ class OmniStateStore {
   void ResolveCloudSyncSecretsAsync(
       base::OnceCallback<void(std::pair<std::string, std::string>)> callback);
 
-  // GraphProtocol (GAP v2.0.1) encrypted config & runtime secrets
+  // GraphProtocol (GAP v2.2.0) encrypted config & runtime secrets
   struct GapGatewayRuntime {
     bool found = false;
     base::DictValue gateway;

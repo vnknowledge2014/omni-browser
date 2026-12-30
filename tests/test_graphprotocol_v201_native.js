@@ -1,5 +1,5 @@
 // Copyright (c) 2026 The Omni Browser Authors. All rights reserved.
-// Native GraphProtocol (GAP v2.0.1 / Milestone M21 Adaptive Engine & M20 r7..r12 Security Hardening) Suite
+// Native GraphProtocol (GAP v2.2.0 / Milestone M21 Adaptive Engine & M20 r7..r12 Security Hardening) Suite
 
 'use strict';
 
@@ -22,8 +22,8 @@ const {
 const { GapSidecarBridge } = require('../app/src/gap_sidecar_bridge');
 const { GapBrowserServer } = require('../app/src/gap_browser_server');
 
-test('GAP v2.0.1 M21 adaptive engine constants, normalization & validation', () => {
-  assert.equal(GAP_PROTOCOL_VERSION, '2.0.1');
+test('GAP v2.2.0 M21 adaptive engine constants, normalization & validation', () => {
+  assert.equal(GAP_PROTOCOL_VERSION, '2.2.0');
   assert.deepEqual(ADAPTIVE_VECTOR_QUANT_MODES, ['auto', 'float32', 'sq8', 'binary_1bit']);
   assert.equal(ADAPTIVE_ENGINE_DEFAULTS.bloomSemiJoin, true);
   assert.equal(ADAPTIVE_ENGINE_DEFAULTS.quantizedVectorMode, 'auto');
@@ -72,8 +72,8 @@ test('Live Rust omni-gap-sidecar v2.0.1: M21 adaptiveEngine, hardwareProfile, ad
       },
     });
     assert.equal(initRes.ok, true, `Sidecar v2.0.1 init failed: ${initRes.error}`);
-    assert.equal(initRes.gapVersion, '2.0.1');
-    assert.equal(initRes.runtimeEngine, 'rust-embedded-v2.0');
+    assert.equal(initRes.gapVersion, '2.2.0');
+    assert.equal(initRes.runtimeEngine, 'rust-embedded-v2.2');
     assert.equal(initRes.securityHardening?.milestone, 'M20');
     assert.equal(initRes.securityHardening?.revision, 'M20-r7..r12');
     assert.equal(initRes.securityHardening?.fragmentBombGuard, true);
@@ -133,20 +133,20 @@ test('Live Rust omni-gap-sidecar v2.0.1: M21 adaptiveEngine, hardwareProfile, ad
   }
 });
 
-test('GapBrowserServer fallback & Cross-Platform UI / Native C++ GAP v2.0.1 Contracts', () => {
+test('GapBrowserServer fallback & Cross-Platform UI / Native C++ GAP v2.2.0 Contracts', () => {
   const srv = new GapBrowserServer({});
   const status = srv.getStatus();
-  assert.equal(status.gapVersion, '2.0.1');
+  assert.equal(status.gapVersion, '2.2.0');
   assert.equal(status.securityHardening?.revision, 'M20-r7..r12');
   assert.equal(status.securityHardening?.fragmentBombGuard, true);
   assert.equal(status.adaptiveEngine?.quantizedVectorMode, 'auto');
   assert.ok(status.hardwareProfile?.logicalCores >= 1);
 
   const cargoToml = readRepoFile('omni_gap_runtime/Cargo.toml');
-  assert.ok(cargoToml.includes('version = "2.0.1"'));
+  assert.ok(cargoToml.includes('version = "2.2.0"'));
 
   const storeCc = readRepoFile('src/brave/browser/ui/webui/omni_shell/omni_state_store.cc');
-  assert.ok(storeCc.includes('gap.Set("protocolVersion", "2.0.1")'));
+  assert.ok(storeCc.includes('gap.Set("protocolVersion", "2.2.0")'));
   assert.ok(storeCc.includes('gap.Set("adaptiveEngine", std::move(adaptive_engine))'));
 
   const managerCc = readRepoFile('src/brave/browser/ui/webui/omni_shell/omni_gap_manager.cc');
@@ -154,14 +154,14 @@ test('GapBrowserServer fallback & Cross-Platform UI / Native C++ GAP v2.0.1 Cont
   assert.ok(managerCc.includes('extra.Set("adaptiveEngine"'));
 
   const html = readRepoFile('app/src/renderer/index.html');
-  assert.ok(html.includes('GAP v2.0.1'));
+  assert.ok(html.includes('GAP v2.2.0'));
   assert.ok(html.includes('gap-adaptive-status-pill'));
   assert.ok(html.includes('settings-gap-engine-quant-mode'));
   assert.ok(html.includes('btn-settings-gap-engine-save'));
   assert.ok(html.includes('btn-settings-gap-engine-doctor'));
 
   const appJs = readRepoFile('app/src/renderer/app.js');
-  assert.ok(appJs.includes("rt?.runtimeEngine === 'rust-embedded-v2.0'"));
+  assert.ok(appJs.includes("String(rt?.runtimeEngine || '').startsWith('rust-embedded-v2.')"));
   assert.ok(appJs.includes("action: 'adaptive_doctor'"));
   assert.ok(appJs.includes('btn-settings-gap-engine-save'));
 });

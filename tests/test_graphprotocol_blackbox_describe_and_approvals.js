@@ -64,7 +64,7 @@ test('GapBrowserServer /gap/ngc/v1/Describe exposes synopsis, examples, enums, A
     const local = await postJson(`${status.baseUrl}/gap/ngc/v1/Describe`, token, {});
     assert.equal(local.status, 200);
     assert.equal(local.json.notModified, false);
-    assert.equal(local.json.description.connectorVersion, '2.0.1');
+    assert.equal(local.json.description.connectorVersion, '2.2.0');
     assert.equal(local.json.policyFilter.applied, false);
     assert.equal(local.json.policyFilter.scope, 'local');
     assert.equal(local.json.policyFilter.hiddenCount, 0);
@@ -72,7 +72,7 @@ test('GapBrowserServer /gap/ngc/v1/Describe exposes synopsis, examples, enums, A
     assert.equal(local.json.approvalPolicy.approvalProofDomain, 'gap-approval-v2');
 
     const ops = local.json.description.operations;
-    assert.equal(ops.length, 20);
+    assert.equal(ops.length, 21);
     for (const op of ops) {
       assert.ok(op.synopsis && op.synopsis.length > 0, `missing synopsis on ${op.name}`);
       assert.ok(Array.isArray(op.examples) && op.examples.length > 0, `missing examples on ${op.name}`);
@@ -103,7 +103,7 @@ test('GapBrowserServer /gap/ngc/v1/Describe exposes synopsis, examples, enums, A
     assert.equal(peer.json.policyFilter.reason, 'INV-05');
     assert.ok(peer.json.policyFilter.hiddenCount > 0);
     const peerOps = peer.json.description.operations;
-    assert.equal(peerOps.length + peer.json.policyFilter.hiddenCount, 20);
+    assert.equal(peerOps.length + peer.json.policyFilter.hiddenCount, 21);
     assert.ok(peerOps.every((o) => o.kind === 'QUERY' && o.sideEffectLevel === 'NONE'));
     assert.equal(peerOps.some((o) => o.name === 'browser_closeTab'), false);
     assert.equal(peerOps.some((o) => o.name === 'browser_listTabs'), true);

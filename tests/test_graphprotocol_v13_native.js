@@ -60,7 +60,7 @@ function rawHttpRequest(urlStr, { method = 'GET', headers = {}, body = '' } = {}
 }
 
 test('GAP v1.4.1 client constants, 9-scheme OPS-052 parser, and persisted sha256', () => {
-  assert.equal(GAP_PROTOCOL_VERSION, '2.0.1');
+  assert.equal(GAP_PROTOCOL_VERSION, '2.2.0');
   assert.equal(MLDSA65_JCS_2026_CRYPTOSUITE, 'mldsa65-jcs-2026');
   assert.equal(CANONICAL_ENDPOINT_SCHEMES.length, 9);
 
@@ -146,8 +146,8 @@ test('Live GapSidecarBridge (Rust EmbeddedGateway v1.3.0): host dispatch, Decide
 
     const status = await bridge.getStatus();
     assert.equal(status.ok, true);
-    assert.equal(status.gapVersion, '2.0.1');
-    assert.equal(status.runtimeEngine, 'rust-embedded-v2.0');
+    assert.equal(status.gapVersion, '2.2.0');
+    assert.equal(status.runtimeEngine, 'rust-embedded-v2.2');
     assert.equal(status.transportModes.activeModeCount, 0);
     assert.ok(String(status.pqcFingerprint || '').startsWith('blake3:'));
 
@@ -272,14 +272,14 @@ test('GapBrowserServer JS fallback v1.3.0: version header, 4 new browser ops, sp
   });
 
   const status = await server.start({ port: 0 });
-  assert.equal(status.gapVersion, '2.0.1');
+  assert.equal(status.gapVersion, '2.2.0');
   const token = server.getToken();
 
   try {
     // 1. GAP-Protocol-Version HTTP header
     const hz = await rawHttpRequest(`${status.baseUrl}/healthz`);
     assert.equal(hz.status, 200);
-    assert.equal(hz.headers['gap-protocol-version'], '2.0.1');
+    assert.equal(hz.headers['gap-protocol-version'], '2.2.0');
 
     // 2. Spoofed transport header stripping
     const cleaned = stripSpoofedTransportHeaders({
@@ -427,5 +427,5 @@ test('Static & Cross-Platform UI / Native C++ Bridge GAP v1.3.0 Contracts', () =
   assert.equal(stagedJs, appJs, 'Staged app.js must match app/src/renderer/app.js');
   assert.ok(appJs.includes("action: 'accept_qr', qrUri:"));
   assert.ok(appJs.includes("action: 'promote', peerId"));
-  assert.ok(appJs.includes('localIpc: { enabled:'));
+  assert.ok(appJs.includes('localIpc: ipcPayload') || appJs.includes('localIpc: { enabled:'));
 });

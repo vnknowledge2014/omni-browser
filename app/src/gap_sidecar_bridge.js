@@ -90,7 +90,7 @@ class GapSidecarBridge extends EventEmitter {
 
     const bin = resolveSidecarBinaryPath(binaryPath);
     if (!bin) {
-      this._lastError = 'omni-gap-sidecar binary not found; using GAP v2.0.1 JS engine';
+      this._lastError = 'omni-gap-sidecar binary not found; using GAP v2.2.0 JS engine';
       return { ok: false, unavailable: true, error: this._lastError };
     }
 
@@ -300,6 +300,14 @@ class GapSidecarBridge extends EventEmitter {
 
   cuaDoctor(payload = { action: 'doctor' }) {
     return this._sendCommand('cua_doctor', payload && typeof payload === 'object' ? payload : { action: 'doctor' });
+  }
+
+  sealArtifact(request = {}) {
+    return this._sendCommand('seal_artifact', request && typeof request === 'object' ? request : {});
+  }
+
+  validateArtifactRef(artifact = {}) {
+    return this._sendCommand('validate_artifact_ref', artifact && typeof artifact === 'object' ? artifact : {});
   }
 
   async stop() {

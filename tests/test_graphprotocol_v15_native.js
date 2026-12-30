@@ -30,7 +30,7 @@ const { GapSidecarBridge } = require('../app/src/gap_sidecar_bridge');
 const { GapBrowserServer } = require('../app/src/gap_browser_server');
 
 test('GAP v1.5.0 M19 constants, CUA policy validation, spotlighting & CUA-015 tier ordering', () => {
-  assert.equal(GAP_PROTOCOL_VERSION, '2.0.1');
+  assert.equal(GAP_PROTOCOL_VERSION, '2.2.0');
   assert.deepEqual(CUA_FORBIDDEN_SCHEMES, ['file:', 'javascript:', 'data:', 'chrome:', 'about:']);
   assert.equal(CUA_DENIED_APPS.length, 23);
   assert.deepEqual(CUA_EXECUTION_TIER_ORDER, [
@@ -95,8 +95,8 @@ test('Live Rust omni-gap-sidecar v1.5.0: browser_cua + computer_cua branches, CU
       cua: normalizeCuaConfig({}),
     });
     assert.equal(initRes.ok, true, `Sidecar v1.5.0 init failed: ${initRes.error}`);
-    assert.equal(initRes.gapVersion, '2.0.1');
-    assert.equal(initRes.runtimeEngine, 'rust-embedded-v2.0');
+    assert.equal(initRes.gapVersion, '2.2.0');
+    assert.equal(initRes.runtimeEngine, 'rust-embedded-v2.2');
     assert.equal(initRes.securityHardening?.milestone, 'M20');
     assert.equal(initRes.securityHardening?.zeroUnsafeProduction, true);
     assert.equal(initRes.cuaCapabilities?.milestone, 'M19');
@@ -158,7 +158,7 @@ test('GapBrowserServer fallback & Cross-Platform UI / Native C++ GAP v1.5.0 Cont
     },
   });
   const status = srv.getStatus();
-  assert.equal(status.gapVersion, '2.0.1');
+  assert.equal(status.gapVersion, '2.2.0');
   assert.equal(status.securityHardening?.milestone, 'M20');
   assert.equal(status.securityHardening?.approvalProofDomain, 'gap-approval-v2');
   assert.equal(status.cuaCapabilities?.milestone, 'M19');
@@ -174,7 +174,7 @@ test('GapBrowserServer fallback & Cross-Platform UI / Native C++ GAP v1.5.0 Cont
   assert.equal(macro.macroJson.includes('LEAK'), false);
 
   const cargoToml = readRepoFile('omni_gap_runtime/Cargo.toml');
-  assert.ok(cargoToml.includes('version = "2.0.1"'));
+  assert.ok(cargoToml.includes('version = "2.2.0"'));
   assert.ok(cargoToml.includes('"adapter-browser"'));
   assert.ok(cargoToml.includes('"adapter-computer"'));
 
@@ -188,11 +188,11 @@ test('GapBrowserServer fallback & Cross-Platform UI / Native C++ GAP v1.5.0 Cont
   assert.ok(handlerCc.includes('"arc:gap-cua-doctor"'));
 
   const storeCc = readRepoFile('src/brave/browser/ui/webui/omni_shell/omni_state_store.cc');
-  assert.ok(storeCc.includes('gap.Set("protocolVersion", "2.0.1")'));
+  assert.ok(storeCc.includes('gap.Set("protocolVersion", "2.2.0")'));
   assert.ok(storeCc.includes('gap.Set("cua", std::move(cua))'));
 
   const html = readRepoFile('app/src/renderer/index.html');
-  assert.ok(html.includes('GAP v2.0.1'));
+  assert.ok(html.includes('GAP v2.2.0'));
   assert.ok(html.includes('btn-settings-gap-cua-doctor'));
   assert.ok(html.includes('btn-settings-gap-cua-kill'));
   assert.ok(html.includes('settings-gap-cua-isolation'));

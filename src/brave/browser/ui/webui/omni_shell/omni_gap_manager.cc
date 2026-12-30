@@ -57,7 +57,7 @@ constexpr net::NetworkTrafficAnnotationTag kGapClientTrafficAnnotation =
       semantics {
         sender: "Omni Browser GraphProtocol Client"
         description:
-          "Executes GraphProtocol (GAP v2.0.1) GraphQL, MCP, AG-UI, A2A, "
+          "Executes GraphProtocol (GAP v2.2.0) GraphQL, MCP, AG-UI, A2A, "
           "System-1 routing, or origin well-known discovery requests."
         trigger: "User action, AI chat @gap mention, or auto-probe on navigation."
         data: "GAP query/tool payloads or origin /.well-known discovery GETs."
@@ -1219,6 +1219,20 @@ void OmniGapManager::OnGapServerEvent(base::DictValue event) {
   EmitEvent(std::move(event));
 }
 
+void OmniGapManager::SealGapArtifactAsync(
+    base::DictValue request,
+    base::OnceCallback<void(base::DictValue)> cb) {
+  if (!rust_runtime_ || !rust_runtime_->IsLoaded()) {
+    base::DictValue res;
+    res.Set("ok", false);
+    res.Set("error",
+            "Rust GAP v2.2.0 runtime not loaded for ArtifactRef sealing");
+    std::move(cb).Run(std::move(res));
+    return;
+  }
+  rust_runtime_->SealArtifactAsync(std::move(request), std::move(cb));
+}
+
 base::DictValue OmniGapManager::BuildServerStatusDict() const {
   return local_server_ ? local_server_->GetStatusDict() : base::DictValue();
 }
@@ -1239,7 +1253,7 @@ void OmniGapManager::GetState(base::OnceCallback<void(base::DictValue)> cb) {
         if (!self) {
           base::DictValue res;
           res.Set("ok", true);
-          res.Set("gapVersion", "2.0.1");
+          res.Set("gapVersion", "2.2.0");
           res.Set("config", std::move(cfg));
           std::move(done).Run(std::move(res));
           return;
@@ -1252,7 +1266,7 @@ void OmniGapManager::GetState(base::OnceCallback<void(base::DictValue)> cb) {
                  base::DictValue runtime_status) {
                 base::DictValue res;
                 res.Set("ok", true);
-                res.Set("gapVersion", "2.0.1");
+                res.Set("gapVersion", "2.2.0");
                 res.Set("config", std::move(c));
                 res.Set("serverStatus",
                         s2 ? s2->BuildServerStatusDict() : base::DictValue());
@@ -1267,13 +1281,13 @@ void OmniGapManager::GetState(base::OnceCallback<void(base::DictValue)> cb) {
         }
         base::DictValue res;
         res.Set("ok", true);
-        res.Set("gapVersion", "2.0.1");
+        res.Set("gapVersion", "2.2.0");
         res.Set("config", std::move(cfg));
         res.Set("serverStatus", self->BuildServerStatusDict());
         res.Set("discoveriesByTab", self->BuildDiscoveriesByTabDict());
         base::DictValue fallback_rt;
         fallback_rt.Set("ok", true);
-        fallback_rt.Set("gapVersion", "2.0.1");
+        fallback_rt.Set("gapVersion", "2.2.0");
         fallback_rt.Set("runtimeEngine", "cpp-fallback-v2.0");
         res.Set("runtime", std::move(fallback_rt));
         std::move(done).Run(std::move(res));
@@ -1315,7 +1329,7 @@ void OmniGapManager::SaveConfig(base::DictValue partial,
                      base::DictValue runtime_status) {
                     base::DictValue res;
                     res.Set("ok", true);
-                    res.Set("gapVersion", "2.0.1");
+                    res.Set("gapVersion", "2.2.0");
                     res.Set("config", std::move(c));
                     res.Set("serverStatus", s2 ? s2->BuildServerStatusDict()
                                                : base::DictValue());
@@ -1330,7 +1344,7 @@ void OmniGapManager::SaveConfig(base::DictValue partial,
             }
             base::DictValue res;
             res.Set("ok", true);
-            res.Set("gapVersion", "2.0.1");
+            res.Set("gapVersion", "2.2.0");
             res.Set("config", std::move(redacted_cfg));
             res.Set("serverStatus", self->BuildServerStatusDict());
             res.Set("discoveriesByTab", self->BuildDiscoveriesByTabDict());
@@ -3669,7 +3683,7 @@ void OmniGapManager::Decide(base::DictValue opts,
     base::DictValue res;
     res.Set("ok", false);
     res.Set("error",
-            "Rust GAP v2.0.1 runtime not loaded for Query.gap.decide");
+            "Rust GAP v2.2.0 runtime not loaded for Query.gap.decide");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -3699,7 +3713,7 @@ void OmniGapManager::SetTransportModes(
               base::DictValue res;
               res.Set("ok", false);
               res.Set("error",
-                      "Rust GAP v2.0.1 runtime not loaded for transport modes");
+                      "Rust GAP v2.2.0 runtime not loaded for transport modes");
               std::move(done).Run(std::move(res));
               return;
             }
@@ -3714,7 +3728,7 @@ void OmniGapManager::LanPairing(base::DictValue opts,
   if (!rust_runtime_ || !rust_runtime_->IsLoaded()) {
     base::DictValue res;
     res.Set("ok", false);
-    res.Set("error", "Rust GAP v2.0.1 runtime not loaded for LAN pairing");
+    res.Set("error", "Rust GAP v2.2.0 runtime not loaded for LAN pairing");
     std::move(cb).Run(std::move(res));
     return;
   }
@@ -3749,8 +3763,8 @@ void OmniGapManager::CuaDoctor(
   base::DictValue res;
   res.Set("ok", false);
   res.Set("healthy", false);
-  res.Set("gapVersion", "2.0.1");
-  res.Set("error", "Rust GAP v2.0.1 runtime not loaded for CUA doctor");
+  res.Set("gapVersion", "2.2.0");
+  res.Set("error", "Rust GAP v2.2.0 runtime not loaded for CUA doctor");
   std::move(cb).Run(std::move(res));
 }
 

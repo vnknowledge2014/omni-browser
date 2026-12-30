@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -145,6 +146,30 @@ type BrowserActionResult {
   color: String
 }
 
+type BrowserArtifactRef {
+  artifactId: ID!
+  uri: String!
+  mimeType: String!
+  byteSize: Int!
+  blake3Digest: String!
+  width: Int
+  height: Int
+  ttlSecs: Int!
+  trustTier: String!
+  expiresAt: String!
+}
+
+type BrowserScreenshotResult {
+  ok: Boolean!
+  tabId: ID!
+  url: String!
+  title: String!
+  fullPage: Boolean!
+  artifact: BrowserArtifactRef
+  untrusted: Boolean!
+  error: String
+}
+
 type Query {
   browser_listTabs: [BrowserTab!]! @cost(weight: 1)
   browser_listTabGroups: [BrowserTabGroup!]! @cost(weight: 1)
@@ -152,6 +177,7 @@ type Query {
   browser_queryDom(tabId: ID, selector: String!, limit: Int = 20): BrowserDomResult! @cost(weight: 2)
   browser_snapshotAxTree(tabId: ID, includeDiff: Boolean = false, maxNodes: Int = 250): BrowserAxSnapshot! @cost(weight: 2)
   browser_discoverWebMcp(tabId: ID): BrowserWebMcpResult! @cost(weight: 2)
+  browser_captureScreenshot(tabId: ID, fullPage: Boolean = false, ttlSecs: Int = 300): BrowserScreenshotResult! @cost(weight: 3)
   browser_searchHistory(query: String, limit: Int = 10): [BrowserHistoryItem!]! @cost(weight: 2)
   browser_listBookmarks: [BrowserBookmark!]! @cost(weight: 1)
   browser_getActiveSpace: BrowserSpace @cost(weight: 1)
@@ -317,6 +343,16 @@ fn default_stub_response(op: &str, args: &Value) -> Value {
             "selector": args.get("selector").and_then(Value::as_str).unwrap_or(""),
             "nodes": [],
             "wrappedContent": "<gap:untrusted source=\"dom\"></gap:untrusted>"
+        }),
+        "browser_captureScreenshot" => json!({
+            "ok": false,
+            "tabId": args.get("tabId").and_then(Value::as_str).unwrap_or(""),
+            "url": "",
+            "title": "",
+            "fullPage": args.get("fullPage").and_then(Value::as_bool).unwrap_or(false),
+            "artifact": Value::Null,
+            "untrusted": true,
+            "error": "host callback unavailable"
         }),
         _ => json!({
             "ok": true,
@@ -597,6 +633,31 @@ pub fn build_browser_operations() -> Vec<OperationDescriptor> {
             examples: vec![ex("List Spaces", "query { browser_listSpaces { id title profileId tabCount } }", false)],
         }),
         op_desc(OpMetaSpec {
+            name: "browser_captureScreenshot",
+            kind: OpKind::Query,
+            side_effect: SideEffectHint::SeNone,
+            idempotent: true,
+            cost_weight: 3,
+            synopsis: "Capture non-auth tab screenshot as ArtifactRef",
+            description: "Capture viewport or full-page PNG into sandboxed local storage and return a validated ArtifactRef (BLAKE3 + TTL, zero inline base64; sets taint A)",
+            trust_tier: "T2",
+            sets_taint: "A",
+            compensation_op: "",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "tabId": { "type": "string", "description": "Optional tab ID; defaults to active tab" },
+                    "fullPage": { "type": "boolean", "default": false, "description": "Capture stitched full scrolling page" },
+                    "ttlSecs": { "type": "integer", "minimum": 10, "maximum": 3600, "default": 300, "description": "Artifact retention TTL in seconds" }
+                },
+                "additionalProperties": false
+            }),
+            examples: vec![
+                ex("Capture active tab viewport as ArtifactRef", "query { browser_captureScreenshot(fullPage: false, ttlSecs: 300) { ok tabId artifact { artifactId uri mimeType byteSize blake3Digest width height ttlSecs trustTier expiresAt } untrusted } }", false),
+                ex("Do not return inline base64 data: URIs (MED-002)", "query { browser_captureScreenshot(fullPage: false, ttlSecs: 0) { ok } }", true),
+            ],
+        }),
+        op_desc(OpMetaSpec {
             name: "browser_openTab",
             kind: OpKind::Mutation,
             side_effect: SideEffectHint::SeReversible,
@@ -818,12 +879,16 @@ pub fn build_browser_operations() -> Vec<OperationDescriptor> {
 #[derive(Clone)]
 pub struct OmniBrowserConnector {
     dispatcher: Arc<HostDispatcher>,
+    state_dir: PathBuf,
 }
 
 impl OmniBrowserConnector {
     #[must_use]
-    pub fn new(dispatcher: Arc<HostDispatcher>) -> Self {
-        Self { dispatcher }
+    pub fn new(dispatcher: Arc<HostDispatcher>, state_dir: PathBuf) -> Self {
+        Self {
+            dispatcher,
+            state_dir,
+        }
     }
 }
 
@@ -878,7 +943,7 @@ impl Connector for OmniBrowserConnector {
             .to_string();
         let desc = ConnectorDescription {
             connector_id: "browser".to_owned(),
-            connector_version: "2.0.1".to_owned(),
+            connector_version: "2.2.0".to_owned(),
             ngc_version: gap_proto::NGC_WIRE_VERSION.to_owned(),
             protocol: ProtoProtocol::Mcp as i32,
             spec_hash,
@@ -907,6 +972,7 @@ impl Connector for OmniBrowserConnector {
                     "DomNode".to_owned(),
                     "AxNode".to_owned(),
                     "WebMcpTool".to_owned(),
+                    "ArtifactRef".to_owned(),
                 ],
                 edge_predicates: vec![
                     "IN_SPACE".to_owned(),
@@ -914,8 +980,9 @@ impl Connector for OmniBrowserConnector {
                     "CONTAINS_NODE".to_owned(),
                     "SPLIT_WITH".to_owned(),
                     "EXPOSES_TOOL".to_owned(),
+                    "PRODUCED_ARTIFACT".to_owned(),
                 ],
-                synopsis_hint: "Omni Browser tabs, AXTree, WebMCP, spaces, and ApprovalGate-guarded actions".to_owned(),
+                synopsis_hint: "Omni Browser tabs, AXTree, WebMCP, ArtifactRef screenshots, spaces, and ApprovalGate-guarded actions".to_owned(),
             }),
             auth: None,
         };
@@ -937,11 +1004,80 @@ impl Connector for OmniBrowserConnector {
             .map(prost_struct_to_json_map)
             .map_or_else(|| Value::Object(Map::new()), Value::Object);
 
-        let val = self
+        let requested_ttl = args
+            .get("ttlSecs")
+            .or_else(|| args.get("ttl_secs"))
+            .cloned();
+
+        let mut val = self
             .dispatcher
             .call(&op, args, Duration::from_secs(20))
             .await
             .map_err(|msg| NgcErrorInfo::new(NgcErrorCode::Internal, msg))?;
+
+        let local_op = op.strip_prefix("browser.").unwrap_or(op.as_str());
+        if local_op == "browser_captureScreenshot" {
+            if let Value::Object(ref mut obj) = val {
+                let existing_artifact = obj.get("artifact").cloned();
+                let is_ok = obj.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                if let Some(ref art) = existing_artifact
+                    && !art.is_null()
+                {
+                    if let Err(err) = crate::artifact::validate_artifact_ref_value(art) {
+                        obj.insert("ok".to_owned(), Value::Bool(false));
+                        obj.insert("artifact".to_owned(), Value::Null);
+                        obj.insert("error".to_owned(), Value::String(err));
+                    }
+                } else if is_ok
+                    && (obj.contains_key("filePath")
+                        || obj.contains_key("file_path")
+                        || obj.contains_key("pngBase64")
+                        || obj.contains_key("png_base64")
+                        || obj.contains_key("dataUrl")
+                        || obj.contains_key("data_url"))
+                {
+                    let mut seal_req = obj.clone();
+                    if !seal_req.contains_key("ttlSecs") && !seal_req.contains_key("ttl_secs")
+                        && let Some(ref ttl) = requested_ttl
+                    {
+                        seal_req.insert("ttlSecs".to_owned(), ttl.clone());
+                    }
+                    let sealed =
+                        crate::artifact::seal_screenshot_artifact_value(&self.state_dir, &Value::Object(seal_req));
+                    if sealed.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+                        obj.insert(
+                            "artifact".to_owned(),
+                            sealed.get("artifact").cloned().unwrap_or(Value::Null),
+                        );
+                    } else {
+                        obj.insert("ok".to_owned(), Value::Bool(false));
+                        obj.insert("artifact".to_owned(), Value::Null);
+                        obj.insert(
+                            "error".to_owned(),
+                            sealed
+                                .get("error")
+                                .cloned()
+                                .unwrap_or_else(|| Value::String("failed to seal screenshot artifact".to_owned())),
+                        );
+                    }
+                }
+                for raw_key in [
+                    "filePath",
+                    "file_path",
+                    "pngBase64",
+                    "png_base64",
+                    "dataUrl",
+                    "data_url",
+                ] {
+                    obj.remove(raw_key);
+                }
+                obj.entry("untrusted".to_owned()).or_insert(Value::Bool(true));
+                obj.entry("fullPage".to_owned()).or_insert(Value::Bool(false));
+                obj.entry("tabId".to_owned()).or_insert_with(|| Value::String(String::new()));
+                obj.entry("url".to_owned()).or_insert_with(|| Value::String(String::new()));
+                obj.entry("title".to_owned()).or_insert_with(|| Value::String(String::new()));
+            }
+        }
 
         let rows = value_to_rows(val);
         let rows_total = rows.len() as u64;
@@ -1075,7 +1211,7 @@ impl Connector for OmniBrowserConnector {
     ) -> NgcResult<HealthResponse> {
         Ok(HealthResponse {
             status: ServingStatus::Serving as i32,
-            version: "2.0.1".to_owned(),
+            version: "2.2.0".to_owned(),
             details: None,
         })
     }

@@ -38,6 +38,8 @@ char* omni_gap_lan_pairing(void* handle, const char* action_json);
 char* omni_gap_verify_receipt(const char* request_json);
 char* omni_gap_invalidate_cache(void* handle, const char* branch_id);
 char* omni_gap_cua_doctor(void* handle, const char* request_json);
+char* omni_gap_seal_artifact(void* handle, const char* request_json);
+char* omni_gap_validate_artifact_ref(const char* request_json);
 
 void omni_gap_free_string(char* ptr);
 

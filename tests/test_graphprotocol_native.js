@@ -335,7 +335,7 @@ test('GapBrowserServer: endpoints, auth, origin check, batch 422, columnar, MCP 
     });
     assert.equal(ngcDesc.status, 200);
     assert.equal(ngcDesc.json.description.connectorId, 'browser');
-    assert.equal(ngcDesc.json.description.operations.length, 20);
+    assert.equal(ngcDesc.json.description.operations.length, 21);
 
     const ngcQuery = await rawHttpRequest(`${status.baseUrl}/gap/ngc/v1/Query`, {
       method: 'POST',

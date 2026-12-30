@@ -30,7 +30,7 @@ class Profile;
 
 namespace omni_shell {
 
-// Shared GAP v2.0.1 RFC 8785 JCS, Base58BTC, BoringSSL Ed25519 receipt signing
+// Shared GAP v2.2.0 RFC 8785 JCS, Base58BTC, BoringSSL Ed25519 receipt signing
 // and verification, <gap:untrusted> spotlighting, and auth-domain guard.
 std::string CanonicalizeRfc8785Jcs(const base::Value& value);
 std::string Base58BtcEncode(base::span<const uint8_t> bytes);
@@ -53,7 +53,7 @@ base::DictValue VerifyGapExecutionReceipt(
 
 base::ListValue BuildStaticGapMcpTools();
 
-// Native loopback Browser GAP v2.0.1 server using net::TCPServerSocket and
+// Native loopback Browser GAP v2.2.0 server using net::TCPServerSocket and
 // net::HttpServer on a dedicated IO thread, bridging browser_* operations on
 // the UI thread behind Rule-of-Two taint tracking and 25s fail-closed approval.
 class OmniGapServer {
@@ -62,6 +62,9 @@ class OmniGapServer {
    public:
     virtual ~Delegate() = default;
     virtual void OnGapServerEvent(base::DictValue event) = 0;
+    virtual void SealGapArtifactAsync(
+        base::DictValue request,
+        base::OnceCallback<void(base::DictValue)> cb) = 0;
   };
 
   struct TaintState {
@@ -108,8 +111,8 @@ class OmniGapServer {
   bool HasPendingApproval(const std::string& approval_id) const;
   void ResetTaintForSession();
 
-  // Executes any of the 15 `browser_*` operations for the embedded Rust GAP
-  // v2.0.1 runtime bridge, normalizing results to the NGC/GraphQL schema shape.
+  // Executes any of the 21 `browser_*` operations for the embedded Rust GAP
+  // v2.2.0 runtime bridge, normalizing results to the NGC/GraphQL schema shape.
   void ExecuteBrowserOperationForBridge(
       const std::string& op_name,
       base::DictValue args,

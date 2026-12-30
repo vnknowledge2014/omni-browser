@@ -17,6 +17,10 @@ const {
   A2A_PROTOCOL_VERSION,
   GAP_TOOL_DEFINITIONS,
   ADAPTIVE_ENGINE_DEFAULTS,
+  FORBIDDEN_ARTIFACT_SCHEMES,
+  ARTIFACT_LIMITS,
+  validateArtifactRef,
+  sealArtifactBufferToFile,
   wrapUntrustedEnvelope,
   blake3Hex,
   canonicalizeJcs,
@@ -565,6 +569,29 @@ const BROWSER_OPERATIONS = Object.freeze([
     },
   },
   {
+    name: 'browser_captureScreenshot',
+    shortName: 'captureScreenshot',
+    kind: 'QUERY',
+    sideEffect: 'NONE',
+    trustTier: 'T2',
+    setsTaint: 'A',
+    synopsis: 'Capture non-auth tab screenshot as ArtifactRef',
+    description: 'Capture viewport or full-page PNG into sandboxed local storage and return a validated ArtifactRef (BLAKE3 + TTL, zero inline base64; sets taint A)',
+    examples: [
+      { intent: 'Capture active tab viewport as ArtifactRef', gapql: 'query { browser_captureScreenshot(fullPage: false, ttlSecs: 300) { ok tabId artifact { artifactId uri mimeType byteSize blake3Digest width height ttlSecs trustTier expiresAt } untrusted } }', negative: false },
+      { intent: 'Do not return inline base64 data: URIs (MED-002)', gapql: 'query { browser_captureScreenshot(fullPage: false, ttlSecs: 0) { ok } }', negative: true },
+    ],
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tabId: { type: 'string', description: 'Optional tab ID; defaults to active tab' },
+        fullPage: { type: 'boolean', default: false },
+        ttlSecs: { type: 'integer', minimum: 10, maximum: 3600, default: 300 },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'browser_batchCloseTabs',
     shortName: 'batchCloseTabs',
     kind: 'MUTATION',
@@ -728,6 +755,30 @@ type BrowserActionResult {
   color: String
 }
 
+type BrowserArtifactRef {
+  artifactId: ID!
+  uri: String!
+  mimeType: String!
+  byteSize: Int!
+  blake3Digest: String!
+  width: Int
+  height: Int
+  ttlSecs: Int!
+  trustTier: String!
+  expiresAt: String!
+}
+
+type BrowserScreenshotResult {
+  ok: Boolean!
+  tabId: ID!
+  url: String!
+  title: String!
+  fullPage: Boolean!
+  artifact: BrowserArtifactRef
+  untrusted: Boolean!
+  error: String
+}
+
 type BrowserQuery {
   listTabs: [BrowserTab!]!
   listTabGroups: [BrowserTabGroup!]!
@@ -735,6 +786,7 @@ type BrowserQuery {
   queryDom(tabId: ID, selector: String!, limit: Int = 20): BrowserDomResult!
   snapshotAxTree(tabId: ID, includeDiff: Boolean = false, maxNodes: Int = 250): BrowserAxSnapshot!
   discoverWebMcp(tabId: ID): BrowserWebMcpResult!
+  captureScreenshot(tabId: ID, fullPage: Boolean = false, ttlSecs: Int = 300): BrowserScreenshotResult!
   searchHistory(query: String, limit: Int = 10): [BrowserHistoryItem!]!
   listBookmarks: [BrowserBookmark!]!
   getActiveSpace: BrowserSpace
@@ -1077,6 +1129,9 @@ class GapBrowserServer {
   constructor(options = {}) {
     const opts = options && typeof options === 'object' ? options : {};
     this.hostCallbacks = opts.hostCallbacks || {};
+    this.stateDir = typeof opts.stateDir === 'string' && opts.stateDir.trim()
+      ? opts.stateDir.trim()
+      : path.join(os.tmpdir(), 'omni-gap-artifacts');
     this.allowedOrigins = Array.isArray(opts.allowedOrigins) ? [...opts.allowedOrigins] : [];
     this.requireApprovalForReversible = opts.requireApprovalForReversible !== false;
     this.approvalTimeoutMs =
@@ -1343,7 +1398,23 @@ class GapBrowserServer {
         submitTaskBounded: true,
         facadeLimitsPropagated: true,
         foreachPersistedLimits: true,
+        m22A2aLiteProfile: true,
+        m22ArtifactRefEnabled: true,
         maxResponseBytes: MAX_RESPONSE_BYTES,
+      },
+      a2a: {
+        runtimeProfile: 'lite',
+        fleetIntrospectionEnabled: false,
+        specVersion: 'PROF-001..PROF-008',
+        milestone: 'M22',
+      },
+      artifactPolicy: {
+        specVersion: 'MED-001..MED-003',
+        allowedSchemes: ['file:///', 'artifact://', 'https://'],
+        forbiddenSchemes: [...FORBIDDEN_ARTIFACT_SCHEMES],
+        ...ARTIFACT_LIMITS,
+        digestAlgorithm: 'blake3',
+        trustTier: 'T2',
       },
       hardwareProfile: {
         simdTier: 'scalar',
@@ -1678,7 +1749,9 @@ class GapBrowserServer {
     const unsigned = {
       name: 'omni-browser-gap',
       description: 'Omni Browser local typed GraphProtocol gateway',
-      version: '1.0.0',
+      version: GAP_PROTOCOL_VERSION,
+      runtimeProfile: 'lite',
+      fleetIntrospection: false,
       defaultInputModes: ['application/json', 'text/plain'],
       defaultOutputModes: ['application/json', 'text/event-stream'],
       supportedInterfaces: [
@@ -1775,8 +1848,8 @@ class GapBrowserServer {
           trustTier: 'T1',
           status: 'ACTIVE',
           synopsis: 'Omni Browser tabs, isolated DOM queries, bookmarks, history, and consent-gated page actions',
-          nodeCategories: ['Tab', 'TabGroup', 'Space', 'SplitView', 'Bookmark', 'HistoryEntry', 'DomNode', 'AxNode', 'WebMcpTool'],
-          edgePredicates: ['IN_SPACE', 'IN_GROUP', 'CONTAINS_NODE', 'SPLIT_WITH', 'EXPOSES_TOOL'],
+          nodeCategories: ['Tab', 'TabGroup', 'Space', 'SplitView', 'Bookmark', 'HistoryEntry', 'DomNode', 'AxNode', 'WebMcpTool', 'ArtifactRef'],
+          edgePredicates: ['IN_SPACE', 'IN_GROUP', 'CONTAINS_NODE', 'SPLIT_WITH', 'EXPOSES_TOOL', 'PRODUCED_ARTIFACT'],
           operationCount: BROWSER_OPERATIONS.length,
           readOnlyCount,
           mutatingCount,
@@ -2279,6 +2352,136 @@ class GapBrowserServer {
           url: '',
           policyAllowed: true,
           tools: [],
+        };
+      }
+      case 'browser_captureScreenshot': {
+        const tabId = args?.tabId ? String(args.tabId) : '';
+        const fullPage = Boolean(args?.fullPage);
+        const ttlSecs = Math.min(
+          ARTIFACT_LIMITS.maxTtlSecs,
+          Math.max(ARTIFACT_LIMITS.minTtlSecs, Math.floor(Number(args?.ttlSecs) || ARTIFACT_LIMITS.defaultTtlSecs))
+        );
+        if (typeof cb.captureScreenshot !== 'function') {
+          return {
+            ok: false,
+            tabId,
+            url: '',
+            title: '',
+            fullPage,
+            artifact: null,
+            untrusted: true,
+            error: 'Host captureScreenshot callback not registered',
+          };
+        }
+        const raw = await cb.captureScreenshot({ tabId, fullPage, ttlSecs });
+        if (!raw || raw.ok === false) {
+          return {
+            ok: false,
+            tabId: String(raw?.tabId || tabId),
+            url: '',
+            title: '',
+            fullPage,
+            artifact: null,
+            untrusted: true,
+            error: raw?.error || 'Screenshot capture failed',
+          };
+        }
+        const pageUrl = String(raw.url || '');
+        if (pageUrl && (!/^https?:\/\//i.test(pageUrl) || isProtectedAuthUrl(pageUrl))) {
+          return {
+            ok: false,
+            tabId: String(raw.tabId || tabId),
+            url: '',
+            title: '',
+            fullPage,
+            artifact: null,
+            untrusted: true,
+            error: 'Auth or non-HTTP(S) domain screenshot capture blocked by GAP policy',
+          };
+        }
+        this._taintState.A = true;
+        let artifact = null;
+        if (raw.artifact && typeof raw.artifact === 'object') {
+          const v = validateArtifactRef(raw.artifact);
+          if (!v.valid) {
+            return {
+              ok: false,
+              tabId: String(raw.tabId || tabId),
+              url: pageUrl,
+              title: '',
+              fullPage,
+              artifact: null,
+              untrusted: true,
+              error: v.reason || 'Invalid ArtifactRef returned by host',
+            };
+          }
+          artifact = raw.artifact;
+        } else {
+          let pngBuf = null;
+          if (Buffer.isBuffer(raw.pngBuffer)) {
+            pngBuf = raw.pngBuffer;
+          } else if (typeof raw.pngBase64 === 'string' || typeof raw.dataUrl === 'string') {
+            const rawB64 = String(raw.pngBase64 || raw.dataUrl || '').trim();
+            const stripped = rawB64.replace(/^data:image\/png;base64,/i, '');
+            pngBuf = Buffer.from(stripped, 'base64');
+          } else if (typeof raw.filePath === 'string' && raw.filePath.trim()) {
+            const resolvedDir = path.resolve(path.join(this.stateDir, 'artifacts'));
+            const candidate = path.resolve(raw.filePath);
+            if (!candidate.startsWith(resolvedDir + path.sep)) {
+              return {
+                ok: false,
+                tabId: String(raw.tabId || tabId),
+                url: pageUrl,
+                title: '',
+                fullPage,
+                artifact: null,
+                untrusted: true,
+                error: 'filePath escapes sandboxed artifacts directory',
+              };
+            }
+            pngBuf = fs.readFileSync(candidate);
+          }
+          if (!pngBuf) {
+            return {
+              ok: false,
+              tabId: String(raw.tabId || tabId),
+              url: pageUrl,
+              title: '',
+              fullPage,
+              artifact: null,
+              untrusted: true,
+              error: 'No PNG payload returned by captureScreenshot callback',
+            };
+          }
+          try {
+            artifact = sealArtifactBufferToFile({
+              artifactsDir: path.join(this.stateDir, 'artifacts'),
+              pngBuffer: pngBuf,
+              width: raw.width,
+              height: raw.height,
+              ttlSecs,
+            });
+          } catch (err) {
+            return {
+              ok: false,
+              tabId: String(raw.tabId || tabId),
+              url: pageUrl,
+              title: '',
+              fullPage,
+              artifact: null,
+              untrusted: true,
+              error: err.message || String(err),
+            };
+          }
+        }
+        return {
+          ok: true,
+          tabId: String(raw.tabId || tabId),
+          url: pageUrl,
+          title: wrapUntrustedEnvelope('browser/captureScreenshot', String(raw.title || '')),
+          fullPage,
+          artifact,
+          untrusted: true,
         };
       }
       case 'browser_compileMacro': {
