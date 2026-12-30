@@ -291,13 +291,14 @@ class WebViewManager {
                     error: WebResourceError?,
                 ) {
                     if (request?.isForMainFrame != true || error == null) return
-                    if (error.errorCode == ERROR_CANCELLED) return
+                    val desc = error.description?.toString().orEmpty()
+                    if (desc.contains("ERR_ABORTED", ignoreCase = true)) return
                     if (store.activeTab?.id == tab.id) {
                         store.isLoading = false
                         store.activeTabError = TabLoadError(
                             tabId = tab.id,
                             url = request.url?.toString().orEmpty(),
-                            description = error.description?.toString().orEmpty().ifBlank { "Unable to load page." },
+                            description = desc.ifBlank { "Unable to load page." },
                         )
                     }
                 }
