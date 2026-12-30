@@ -566,10 +566,10 @@ void RunSuite4_SafeDryRunAndLiveArcVerification() {
 
   base::FilePath arc_dir("~/Library/Application Support/Arc");
   base::FilePath expanded_arc_dir = brave::ArcLegacyImporter::ExpandTilde(arc_dir);
+  base::ScopedTempDir temp_dir;
 
   if (!std::filesystem::exists(expanded_arc_dir.value())) {
     std::cout << "[4.0] Live Arc directory not found, creating synthetic temp directory for dry-run.\n";
-    base::ScopedTempDir temp_dir;
     assert(temp_dir.CreateUniqueTempDir());
     expanded_arc_dir = temp_dir.GetPath();
 
