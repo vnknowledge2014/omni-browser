@@ -369,6 +369,7 @@ jobs:
       - name: Generate Unified Checksums & Upload (idempotent)
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
           (cd release-assets && sha256sum * > "SHA256SUMS.txt")
