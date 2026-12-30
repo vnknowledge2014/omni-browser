@@ -3,39 +3,87 @@
   "version": "1.1.0",
   "name": "Omni Browser v1.1.0",
   "url": "https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.1.0",
-  "publishedAt": "2026-12-30T16:11:09Z",
+  "publishedAt": "2026-12-30T19:21:27Z",
   "assets": [
     {
       "id": "macos",
-      "name": "Omni-Browser-v1.0.0-macOS-x86_64.dmg",
-      "size": 653358084,
-      "sizeLabel": "623 MB",
-      "sha256": "0f676691fb5478c9f4c9ccba5c0eb50b6211061a241c1790aee0dc267431a23b",
-      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/Omni-Browser-v1.0.0-macOS-x86_64.dmg"
+      "name": "Omni-Browser-v1.1.0-macOS-x86_64.dmg",
+      "size": 201353989,
+      "sizeLabel": "192 MB",
+      "sha256": "759029997d4bb333179e772908335cc6bf85b661cf2453e076f59c8c664be288",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-macOS-x86_64.dmg"
+    },
+    {
+      "id": "linux-deb",
+      "name": "omni-browser_1.1.0_amd64.deb",
+      "size": 138877878,
+      "sizeLabel": "132 MB",
+      "sha256": "e27d2e10725a33a8c345161772b3fd82d17ce24666ecb43f839598caf995c190",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/omni-browser_1.1.0_amd64.deb"
+    },
+    {
+      "id": "linux-appimage",
+      "name": "Omni-Browser-v1.1.0-x86_64.AppImage",
+      "size": 144587256,
+      "sizeLabel": "138 MB",
+      "sha256": "ee7488393cc6176b25abfd23e75c3bb57ee7c6d26485341cb6e3c1f3ac69dfb0",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-x86_64.AppImage"
+    },
+    {
+      "id": "linux-tar",
+      "name": "Omni-Browser-v1.1.0-linux-x86_64.tar.gz",
+      "size": 182411251,
+      "sizeLabel": "174 MB",
+      "sha256": "475989301a74ec94618e9a42d1efcb0005c125ca8245b1ca512a97b1a69ba489",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-linux-x86_64.tar.gz"
+    },
+    {
+      "id": "windows-setup",
+      "name": "Omni-Browser-v1.1.0-win-x64-setup.exe",
+      "size": 185934090,
+      "sizeLabel": "177 MB",
+      "sha256": "a4e97c676e5e8dc93cd57453e64369ca741f38f11b472dfcf37952d610c0db86",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-win-x64-setup.exe"
+    },
+    {
+      "id": "windows-portable",
+      "name": "Omni-Browser-v1.1.0-win-x64-portable.zip",
+      "size": 216707128,
+      "sizeLabel": "207 MB",
+      "sha256": "945ff8ac063a78e66babe9c9b13b88110e356666b390f739cf9e6e76968fa3d3",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-win-x64-portable.zip"
     },
     {
       "id": "ios-xcfwk",
-      "name": "OmniMobileCore-v1.0.0.xcframework.zip",
-      "size": 52711419,
-      "sizeLabel": "50.3 MB",
-      "sha256": "0dffe46f42b5f6e0e4a906c47bbda6ad61be540875e42e6066f4dc33a59be5cc",
-      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/OmniMobileCore-v1.0.0.xcframework.zip"
+      "name": "OmniMobileCore-v1.1.0.xcframework.zip",
+      "size": 52940063,
+      "sizeLabel": "50 MB",
+      "sha256": "70f21c28f4c161c784290abeff06c834d94723d207f00f825b2ad1d8f2384bd0",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniMobileCore-v1.1.0.xcframework.zip"
     },
     {
       "id": "ios-ipa",
-      "name": "OmniBrowserMobile-v1.0.0-ios-unsigned.ipa",
-      "size": 2135278,
+      "name": "OmniBrowserMobile-v1.1.0-ios-unsigned.ipa",
+      "size": 2140749,
       "sizeLabel": "2.0 MB",
-      "sha256": "cd6f0b2f86048a38d729920c5524525a4a8f18dcf7017a21318dc3ae32d8143b",
-      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/OmniBrowserMobile-v1.0.0-ios-unsigned.ipa"
+      "sha256": "f6713c382b97ccf7e6a9271656d8ee666f75b40e089d1202026c3df0f88c20e7",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-ios-unsigned.ipa"
+    },
+    {
+      "id": "android-apk",
+      "name": "OmniBrowserMobile-v1.1.0-android.apk",
+      "size": 28897383,
+      "sizeLabel": "28 MB",
+      "sha256": "329b9678f7113e1240cfc0c39ba1ec30f5cdcdcee86086e51f328996160b5777",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-android.apk"
     },
     {
       "id": "checksums",
       "name": "SHA256SUMS.txt",
-      "size": 315,
-      "sizeLabel": "315 B",
+      "size": 932,
+      "sizeLabel": "932 B",
       "sha256": "",
-      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/SHA256SUMS.txt"
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/SHA256SUMS.txt"
     }
   ]
 }
