@@ -298,7 +298,7 @@ async function main() {
   stageNativeBinaries(opts.platform);
 
   const electronPkg = require(path.join(APP_DIR, 'node_modules', 'electron', 'package.json'));
-  const { packager } = require(path.join(APP_DIR, 'node_modules', '@electron', 'packager'));
+  const { packager } = await import('@electron/packager');
 
   const stagingOut = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-pack-'));
   let iconPath = undefined;

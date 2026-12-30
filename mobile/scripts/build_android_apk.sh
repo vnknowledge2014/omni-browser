@@ -24,16 +24,18 @@ echo "=== Building omni_mobile_core Android JNI libraries (.so) ==="
 rm -rf "${JNILIBS_DIR}"
 mkdir -p "${JNILIBS_DIR}"
 
-cargo ndk \
-  -t arm64-v8a \
-  -t armeabi-v7a \
-  -t x86_64 \
-  -o "${JNILIBS_DIR}" \
-  build \
-  --manifest-path "${CORE_DIR}/Cargo.toml" \
-  --release \
-  --lib \
-  --features android-jni
+(
+  cd "${CORE_DIR}"
+  cargo ndk \
+    -t arm64-v8a \
+    -t armeabi-v7a \
+    -t x86_64 \
+    -o "${JNILIBS_DIR}" \
+    build \
+    --release \
+    --lib \
+    --features android-jni
+)
 
 echo "=== Built JNI libraries ==="
 find "${JNILIBS_DIR}" -name '*.so' -exec ls -lh {} \;
