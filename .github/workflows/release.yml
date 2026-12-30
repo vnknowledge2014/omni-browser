@@ -69,12 +69,6 @@ jobs:
           cargo build --manifest-path mobile/core/Cargo.toml --release --bin omni-mobile-cli
           node --test tests/test_mobile_e2ee_sync_interop.js
 
-      - name: Test GraphProtocol Contracts
-        run: |
-          if ls tests/test_graphprotocol*.js >/dev/null 2>&1; then
-            node --test tests/test_graphprotocol*.js
-          fi
-
   build-linux-desktop:
     name: Build Linux Desktop (.deb, .AppImage, .tar.gz)
     needs: verify
@@ -121,6 +115,12 @@ jobs:
 
       - name: Install app dependencies
         run: npm --prefix app ci
+
+      - name: Test GraphProtocol Contracts
+        run: |
+          if ls tests/test_graphprotocol*.js >/dev/null 2>&1; then
+            node --test tests/test_graphprotocol*.js
+          fi
 
       - name: Download appimagetool
         run: |
