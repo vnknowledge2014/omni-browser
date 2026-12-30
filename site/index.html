@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <title>Omni Browser: Cross-Platform Spatial Workspace Browser</title>
-  <meta name="description" content="Spatial workspace browser for macOS, Linux, NixOS, Windows, iOS, and Android with Rust Shields, GraphProtocol (GAP v2.2.0), Zero-Knowledge E2EE Cloud Sync, and Omni AI.">
-  <meta property="og:title" content="Omni Browser v1.1.0: Cross-Platform Spatial Workspace Browser">
-  <meta property="og:description" content="macOS, Linux/NixOS, Windows, iOS SwiftUI, and Android Compose sharing Rust E2EE sync, AdGuard rules, and GraphProtocol v2.2.0 LAN PQC.">
+  <title>Omni Browser: Spatial Workspace Browser for Five Platforms</title>
+  <meta name="description" content="Watch the Omni Browser v1.1.0 launch film and feature demo, then install on NixOS, Ubuntu, Windows, macOS, iOS, or Android with copy-ready commands.">
+  <meta property="og:title" content="Omni Browser v1.1.0: Watch the Film and Install Anywhere">
+  <meta property="og:description" content="Apple-style launch commercial, 5-chapter feature demo, Rust Omni Shields, GraphProtocol v2.2.0, and E2EE sync across five platforms.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://vnknowledge2014.github.io/omni-browser/">
-  <meta property="og:image" content="https://vnknowledge2014.github.io/omni-browser/images/split-stage-strip.jpg">
+  <meta property="og:image" content="https://vnknowledge2014.github.io/omni-browser/media/launch-poster.jpg">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,136 +21,146 @@
   <a class="skip-link" href="#main" data-i18n="skip">Skip to main content</a>
   <div id="live-status" class="visually-hidden" aria-live="polite"></div>
 
-  <!-- HERO: Sheet with a text cell (Taste Skill dense-tiles) -->
-  <section class="hero-sheet" aria-label="Omni Browser overview">
-    <div class="hero-panel" data-reveal>
-      <div class="hero-panel-top">
-        <div class="hero-brand-row">
-          <h1 class="hero-wordmark">Omni Browser</h1>
-          <button type="button" class="lang-btn" id="lang-toggle" aria-label="VI: Switch to Vietnamese">VI</button>
-        </div>
-        <p class="hero-statement" data-i18n="hero.statement">Spatial browsing on macOS, Linux, Windows, iOS, and Android.</p>
-        <div class="hero-cta-row">
-          <a class="btn btn-accent" href="#download" data-i18n="hero.cta">Download v1.1.0</a>
-        </div>
-      </div>
-      <nav class="hero-nav" aria-label="Primary">
+  <!-- Minimal Sticky Navigation Bar -->
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-mark" href="#film">
+        <span class="brand-chip" aria-hidden="true"></span>
+        <span>Omni Browser</span>
+      </a>
+      <nav class="top-nav" aria-label="Primary">
         <ul>
-          <li><a href="#board" data-i18n="nav.board">Board</a></li>
+          <li><a href="#demo" data-i18n="nav.demo">Demo</a></li>
+          <li><a href="#install-guide" data-i18n="nav.guide">Install Guide</a></li>
           <li><a href="#features" data-i18n="nav.features">Features</a></li>
-          <li><a href="#architecture" data-i18n="nav.arch">Architecture</a></li>
-          <li><a href="#faq" data-i18n="nav.faq">FAQ</a></li>
+          <li><a href="#download" data-i18n="nav.download">Download</a></li>
         </ul>
       </nav>
+      <button type="button" class="lang-btn" id="lang-toggle" aria-label="VI: Switch to Vietnamese">VI</button>
     </div>
-
-    <div class="sheet-grid" aria-hidden="true">
-      <!-- Column 1 -->
-      <div class="sheet-col col-1">
-        <figure class="sheet-frame shutter-host">
-          <img class="shutter-img" src="./images/split-stage-strip.jpg" alt="Omni Browser Top Stage and Strip split view layout" width="1000" height="625" fetchpriority="high">
-          <figcaption class="strip strip-dark" data-i18n="strip.stage">Top Stage + Strip</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/privacy-tor-engine.jpg" alt="Omni Browser Privacy and Tor Engine panel" width="1000" height="625">
-          <figcaption class="strip strip-paper" data-i18n="strip.tor">Tor &amp; Shields</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/omni-ai-sidebar.jpg" alt="Omni AI sidebar summary" width="1000" height="625">
-          <figcaption class="strip strip-ink2" data-i18n="strip.ai">Omni AI Context</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/split-layout-menu.jpg" alt="Split view layout selector" width="1000" height="625">
-          <figcaption class="strip strip-brass" data-i18n="strip.presets">6 Split Presets</figcaption>
-        </figure>
-      </div>
-
-      <!-- Column 2 -->
-      <div class="sheet-col col-2">
-        <figure class="sheet-frame">
-          <img src="./images/split-layout-menu.jpg" alt="Omni Browser split layout preset selector" width="1000" height="625">
-          <figcaption class="strip strip-brass" data-i18n="strip.presets">6 Split Presets</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/omni-ai-sidebar.jpg" alt="Omni AI sidebar with active tab context" width="1000" height="625">
-          <figcaption class="strip strip-ink2" data-i18n="strip.ai">Omni AI Context</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/gap-system1-router.jpg" alt="System-1 fast router settings" width="1000" height="625">
-          <figcaption class="strip strip-dark" data-i18n="strip.gap">GAP v2.2.0</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/privacy-tor-engine.jpg" alt="Tor and Shields settings" width="1000" height="625">
-          <figcaption class="strip strip-paper" data-i18n="strip.tor">Tor &amp; Shields</figcaption>
-        </figure>
-      </div>
-
-      <!-- Column 3 (under panel on desktop) -->
-      <div class="sheet-col col-3">
-        <figure class="sheet-frame">
-          <img src="./images/mobile-ios-home.jpg" alt="Omni Browser mobile start screen" width="600" height="1065">
-          <figcaption class="strip strip-paper" data-i18n="strip.mobile">iOS &amp; Android</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/split-stage-strip.jpg" alt="Multi-pane workspace view" width="1000" height="625">
-          <figcaption class="strip strip-dark" data-i18n="strip.metal">120Hz Metal</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/gap-system1-router.jpg" alt="GraphProtocol System-1 router" width="1000" height="625">
-          <figcaption class="strip strip-brass" data-i18n="strip.gap">GAP v2.2.0</figcaption>
-        </figure>
-      </div>
-
-      <!-- Column 4 (under panel on desktop) -->
-      <div class="sheet-col col-4">
-        <figure class="sheet-frame">
-          <img src="./images/mobile-ios-home.jpg" alt="Omni Browser Mobile iOS SwiftUI start screen" width="600" height="1065">
-          <figcaption class="strip strip-brass" data-i18n="strip.mobile">iOS &amp; Android</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/privacy-tor-engine.jpg" alt="Privacy engine controls" width="1000" height="625">
-          <figcaption class="strip strip-paper" data-i18n="strip.tor">Tor &amp; Shields</figcaption>
-        </figure>
-      </div>
-
-      <!-- Column 5 -->
-      <div class="sheet-col col-5">
-        <figure class="sheet-frame">
-          <img src="./images/omni-ai-sidebar.jpg" alt="Omni AI spotlighted web summary" width="1000" height="625">
-          <figcaption class="strip strip-ink2" data-i18n="strip.spot">Untrusted Guard</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/split-layout-menu.jpg" alt="Auto Grid and Master Stack menu" width="1000" height="625">
-          <figcaption class="strip strip-paper" data-i18n="strip.grid">Unlimited Grid</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/split-stage-strip.jpg" alt="Desktop split stage workspace" width="1000" height="625">
-          <figcaption class="strip strip-dark" data-i18n="strip.stage">Top Stage + Strip</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/gap-system1-router.jpg" alt="GAP v2.2.0 router" width="1000" height="625">
-          <figcaption class="strip strip-brass" data-i18n="strip.gap">GAP v2.2.0</figcaption>
-        </figure>
-      </div>
-
-      <!-- Column 6 -->
-      <div class="sheet-col col-6">
-        <figure class="sheet-frame">
-          <img src="./images/mobile-ios-home.jpg" alt="Omni Browser mobile bottom omnibox and adblock chips" width="600" height="1065">
-          <figcaption class="strip strip-dark" data-i18n="strip.e2ee">E2EE Sync</figcaption>
-        </figure>
-        <figure class="sheet-frame">
-          <img src="./images/omni-ai-sidebar.jpg" alt="Omni AI context sidebar" width="1000" height="625">
-          <figcaption class="strip strip-paper" data-i18n="strip.ai">Omni AI Context</figcaption>
-        </figure>
-      </div>
-    </div>
-  </section>
+  </header>
 
   <main id="main">
-    <!-- SECTION 1: SHOWCASE: Rows as a board (dark ground) -->
-    <section class="section section-dark board-section" id="board" aria-label="Subsystem board">
-      <div class="board-crop">
+    <!-- SECTION 0: Apple-Style Cinema Hero (dark ground) -->
+    <section class="section-dark cinema-hero" id="film" aria-labelledby="hero-heading">
+      <div class="wrap hero-stack">
+        <div class="hero-copy" data-reveal>
+          <h1 id="hero-heading" class="hero-display" data-i18n="hero.title">A browser built for depth.</h1>
+          <p class="hero-sub" data-i18n="hero.statement">Spatial split workspaces, Rust Shields, local AI, and zero-knowledge sync across macOS, Linux, Windows, iOS, and Android.</p>
+          <div class="hero-actions">
+            <a class="btn btn-accent" href="#download" data-i18n="hero.cta">Download v1.1.0</a>
+            <button type="button" class="btn btn-surface-dark" id="hero-sound-cta" data-i18n="hero.watch">Watch with sound</button>
+            <a class="btn btn-ghost-dark" href="#install-guide" data-i18n="hero.guideCta">Setup guide</a>
+          </div>
+          <p class="hero-meta" data-i18n="hero.kicker">v1.1.0 &middot; Apache 2.0 &middot; One Rust Core &middot; 35s launch film</p>
+        </div>
+
+        <div class="cinema-bezel" data-reveal>
+          <video
+            id="hero-film"
+            class="cinema-video"
+            autoplay
+            loop
+            muted
+            playsinline
+            width="1280"
+            height="720"
+            poster="./media/launch-poster.jpg"
+            preload="metadata"
+            aria-label="Omni Browser v1.1.0 product launch film"
+          >
+            <source src="./media/omni-launch-film.mp4" type="video/mp4">
+            <track src="./media/launch-en.vtt" kind="captions" srclang="en" label="English">
+          </video>
+          <div class="cinema-controls" role="group" aria-label="Launch film controls">
+            <div class="cinema-btn-row">
+              <button type="button" class="ctrl-btn" id="hero-play-btn" data-i18n="ctrl.pause">Pause</button>
+              <button type="button" class="ctrl-btn" id="hero-mute-btn" data-i18n="ctrl.unmute">Unmute</button>
+              <button type="button" class="ctrl-btn" id="hero-fs-btn" data-i18n="ctrl.fullscreen">Fullscreen</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="metric-strip" data-reveal>
+          <div class="metric-tile metric-brass">
+            <span class="metric-val">5</span>
+            <span class="metric-lbl" data-i18n="m.os">Native platforms</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-val">229</span>
+            <span class="metric-lbl" data-i18n="m.rust">Rust scriptlets</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-val">120Hz</span>
+            <span class="metric-lbl" data-i18n="m.hz">Spatial Metal</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-val">2.2.0</span>
+            <span class="metric-lbl" data-i18n="m.gap">GraphProtocol</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 1: Feature Demo Cinema with Interactive Chapters (light ground) -->
+    <section class="section section-light demo-section" id="demo" aria-labelledby="demo-heading">
+      <div class="wrap">
+        <div class="section-head-row" data-reveal>
+          <div>
+            <h2 id="demo-heading" class="section-display" data-i18n="demo.heading">See every layer in motion</h2>
+            <p class="section-lead" data-i18n="demo.sub">Jump straight to Split Grid, Rust Shields, Omni AI, E2EE Sync, or cross-platform pairing.</p>
+          </div>
+          <span class="demo-length tabular">00:42 &middot; 720p</span>
+        </div>
+
+        <div class="demo-stage" data-reveal>
+          <div class="demo-bezel">
+            <video
+              id="demo-film"
+              class="demo-video"
+              controls
+              loading="lazy"
+              width="1280"
+              height="720"
+              poster="./media/demo-poster.jpg"
+              preload="metadata"
+              aria-label="Omni Browser v1.1.0 interactive feature walkthrough"
+            >
+              <source src="./media/omni-feature-demo.mp4" type="video/mp4">
+              <track src="./media/demo-en.vtt" kind="captions" srclang="en" label="English" default>
+            </video>
+          </div>
+
+          <div class="chapter-grid" role="group" aria-label="Feature demo chapters">
+            <button type="button" class="chapter-btn is-active" data-seek="0">
+              <span class="ch-time tabular">00:00</span>
+              <span class="ch-name" data-i18n="demo.c1">Spatial Split Grid</span>
+            </button>
+            <button type="button" class="chapter-btn" data-seek="8.5">
+              <span class="ch-time tabular">00:08</span>
+              <span class="ch-name" data-i18n="demo.c2">Rust Omni Shields</span>
+            </button>
+            <button type="button" class="chapter-btn" data-seek="17">
+              <span class="ch-time tabular">00:17</span>
+              <span class="ch-name" data-i18n="demo.c3">Omni AI &amp; GAP v2.2.0</span>
+            </button>
+            <button type="button" class="chapter-btn" data-seek="25.5">
+              <span class="ch-time tabular">00:25</span>
+              <span class="ch-name" data-i18n="demo.c4">E2EE Sync &amp; Burn</span>
+            </button>
+            <button type="button" class="chapter-btn" data-seek="33.5">
+              <span class="ch-time tabular">00:33</span>
+              <span class="ch-name" data-i18n="demo.c5">5 Platforms &amp; QR</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: Subsystem Departure Board (dark ground) -->
+    <section class="section section-dark board-section" id="board" aria-labelledby="board-heading">
+      <div class="wrap">
+        <h2 id="board-heading" class="visually-hidden" data-i18n="board.heading">Subsystem board</h2>
         <div class="board-list" data-ui>
           <button type="button" class="board-row" aria-expanded="false" data-row="0" data-reveal>
             <span class="board-name" data-i18n="board.r0.name">Spatial Split Grid</span>
@@ -214,27 +224,17 @@
             <span class="board-status status-ok" data-i18n="status.isolated">ISOLATED</span>
             <span class="board-detail" data-i18n="board.r6.detail">Desktop uses isolated Tor Expert Bundle circuits with fail-closed proxy checks. Mobile Private tabs use non-persistent data stores wiped on Burn.</span>
           </button>
-
-          <button type="button" class="board-row" aria-expanded="false" data-row="7" data-reveal>
-            <span class="board-name" data-i18n="board.r7.name">Low-Spec Governor</span>
-            <span class="board-fact">4 phases</span>
-            <span class="board-fact">1Hz sleep</span>
-            <span class="board-fact">ThinLTO</span>
-            <span class="board-status status-ok" data-i18n="status.active">ACTIVE</span>
-            <span class="board-detail" data-i18n="board.r7.detail">Inactive space tabs step down through light sleep and snapshot compression. Kernel memory telemetry keeps background overhead low on older laptops.</span>
-          </button>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 2: FEATURES: Close-ups on a board (light ground) -->
+    <!-- SECTION 3: Interactive Mosaic & Real Screenshots (light ground) -->
     <section class="section section-light mosaic-section" id="features" aria-labelledby="features-heading">
       <div class="mosaic-grid">
         <div class="tile tile-6x2 tile-dark" data-reveal>
           <h2 id="features-heading" class="tile-heading" data-i18n="feat.heading">Built for spatial focus</h2>
         </div>
 
-        <!-- LIVE INTERACTIVE SPLIT GRID (6x4) -->
         <div class="tile tile-6x4 tile-surface split-tile" data-ui data-reveal>
           <div class="split-preview layout-top-stage" id="split-preview" role="region" aria-label="Interactive split layout preview">
             <div class="pane pane-a"><span class="pane-label">Docs</span></div>
@@ -245,7 +245,7 @@
             <button type="button" class="preset-btn is-active" data-layout="layout-top-stage" aria-pressed="true" data-i18n="feat.preset.stage">Top Stage</button>
             <button type="button" class="preset-btn" data-layout="layout-cols" aria-pressed="false" data-i18n="feat.preset.cols">Columns</button>
             <button type="button" class="preset-btn" data-layout="layout-master" aria-pressed="false" data-i18n="feat.preset.master">Master + Stack</button>
-            <button type="button" class="preset-btn" data-layout="layout-grid" aria-pressed="false" data-i18n="feat.preset.grid">Auto 2×2</button>
+            <button type="button" class="preset-btn" data-layout="layout-grid" aria-pressed="false" data-i18n="feat.preset.grid">Auto 2&times;2</button>
           </div>
           <div class="tile-caption">
             <h3 class="tile-title" data-i18n="feat.split.title">Live split presets</h3>
@@ -253,7 +253,6 @@
           </div>
         </div>
 
-        <!-- Macro tile 3x4: AdGuard Shields toggle -->
         <div class="tile tile-3x4 tile-brass" data-ui data-reveal>
           <div class="macro-shields" id="macro-shields">
             <span class="macro-num" id="shields-count">48+</span>
@@ -265,37 +264,18 @@
           </div>
         </div>
 
-        <!-- Macro tile 3x4: Keycaps -->
-        <div class="tile tile-3x4 tile-surface" data-ui data-reveal>
-          <div class="macro-keycaps" aria-hidden="true">
-            <span class="keycap">⌘L</span>
-            <span class="keycap">⌥⌘B</span>
-          </div>
-          <div class="tile-caption">
-            <h3 class="tile-title" data-i18n="feat.keys.title">Command bar</h3>
-            <p class="tile-desc" data-i18n="feat.keys.desc">Jump URLs, spaces, or hand off to default browser.</p>
-          </div>
+        <div class="tile tile-3x4 tile-photo" data-reveal>
+          <img src="./images/omni-ai-sidebar.jpg" alt="Omni AI sidebar summarizing a web page" width="1000" height="625" loading="lazy">
         </div>
 
-        <!-- Macro tile 3x2: GAP v2.2.0 -->
-        <div class="tile tile-3x2 tile-dark" data-ui data-reveal>
-          <span class="macro-word" aria-hidden="true">2.2.0</span>
-          <div class="tile-caption">
-            <h3 class="tile-title">GAP runtime</h3>
-            <p class="tile-desc" data-i18n="feat.gap.desc">A2A lite + BLAKE3 ArtifactRef screenshots.</p>
-          </div>
+        <div class="tile tile-3x2 tile-photo" data-reveal>
+          <img src="./images/split-layout-menu.jpg" alt="Omni Browser 6 split presets menu" width="1000" height="625" loading="lazy">
         </div>
 
-        <!-- Macro tile 3x2: E2EE KDF -->
-        <div class="tile tile-3x2 tile-surface" data-ui data-reveal>
-          <span class="macro-word" aria-hidden="true">65k</span>
-          <div class="tile-caption">
-            <h3 class="tile-title">Scrypt KDF</h3>
-            <p class="tile-desc" data-i18n="feat.kdf.desc">Zero-knowledge AES-256-GCM shards in your repo.</p>
-          </div>
+        <div class="tile tile-3x2 tile-photo" data-reveal>
+          <img src="./images/privacy-tor-engine.jpg" alt="Omni Browser Tor and Shields panel" width="1000" height="625" loading="lazy">
         </div>
 
-        <!-- Macro tile 6x2: Private Burn -->
         <div class="tile tile-6x2 tile-dark burn-tile" data-ui data-reveal>
           <div class="macro-burn">
             <span class="burn-state" id="burn-state" data-i18n="feat.burn.ready">3 RAM tabs active</span>
@@ -309,34 +289,227 @@
       </div>
     </section>
 
-    <!-- SECTION 3: HOW IT WORKS: Stages as one bar + Primer Craft SVG (dark ground) -->
+    <!-- SECTION 4: Step-by-Step Installation Guide (dark ground) -->
+    <section class="section section-dark guide-section" id="install-guide" aria-labelledby="guide-heading">
+      <div class="wrap">
+        <div class="section-head-row" data-reveal>
+          <div>
+            <h2 id="guide-heading" class="section-display" data-i18n="guide.heading">Install step by step</h2>
+            <p class="section-lead section-lead-dark" data-i18n="guide.sub">Pick your operating system for verified commands from NixOS flakes to Ubuntu APT and Windows PowerShell.</p>
+          </div>
+        </div>
+
+        <div class="guide-tabs" data-tabs-group data-reveal>
+          <div class="tablist-scroll" focusgroup="tablist nomemory" role="tablist" aria-label="Installation guide platforms">
+            <button type="button" class="os-tab os-tab-dark" role="tab" id="gtab-nixos" aria-selected="true" focusgroupstart data-panel="gpanel-nixos">NixOS</button>
+            <button type="button" class="os-tab os-tab-dark" role="tab" id="gtab-ubuntu" aria-selected="false" data-panel="gpanel-ubuntu">Ubuntu / Linux</button>
+            <button type="button" class="os-tab os-tab-dark" role="tab" id="gtab-windows" aria-selected="false" data-panel="gpanel-windows">Windows</button>
+            <button type="button" class="os-tab os-tab-dark" role="tab" id="gtab-macos" aria-selected="false" data-panel="gpanel-macos">macOS</button>
+            <button type="button" class="os-tab os-tab-dark" role="tab" id="gtab-android" aria-selected="false" data-panel="gpanel-android">Android</button>
+            <button type="button" class="os-tab os-tab-dark" role="tab" id="gtab-ios" aria-selected="false" data-panel="gpanel-ios">iOS</button>
+          </div>
+
+          <div class="guide-panels">
+            <!-- NixOS -->
+            <div role="tabpanel" id="gpanel-nixos" aria-labelledby="gtab-nixos" tabindex="0">
+              <div class="guide-grid">
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.quick">Quick run</span>
+                  <h3 class="guide-title" data-i18n="g.nix.t1">Run instantly with Nix Flakes</h3>
+                  <p class="guide-text" data-i18n="g.nix.d1">Test Omni Browser directly without touching system config.</p>
+                  <pre role="region" aria-label="Nix run command" tabindex="0"><code>nix run github:vnknowledge2014/omni-browser</code></pre>
+                  <button type="button" class="btn btn-accent copy-btn" data-copy="nix run github:vnknowledge2014/omni-browser" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.profile">User profile</span>
+                  <h3 class="guide-title" data-i18n="g.nix.t2">Install to user profile</h3>
+                  <p class="guide-text" data-i18n="g.nix.d2">Keep the wrapper package installed across logins. Optional Helium variant uses #omni-helium.</p>
+                  <pre role="region" aria-label="Nix profile install command" tabindex="0"><code>nix profile install github:vnknowledge2014/omni-browser</code></pre>
+                  <button type="button" class="btn btn-surface-dark copy-btn" data-copy="nix profile install github:vnknowledge2014/omni-browser" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+                <article class="guide-card guide-card-wide">
+                  <span class="step-tag" data-i18n="g.tag.module">NixOS module</span>
+                  <h3 class="guide-title" data-i18n="g.nix.t3">Declarative NixOS Module (Haswell VA-API Bridge included)</h3>
+                  <p class="guide-text" data-i18n="g.nix.d3">Add the flake input, enable programs.omni-browser, and rebuild your NixOS system.</p>
+                  <pre role="region" aria-label="NixOS configuration.nix snippet" tabindex="0"><code># flake.nix
+inputs.omni-browser.url = "github:vnknowledge2014/omni-browser";
+
+# configuration.nix
+programs.omni-browser = {
+  enable = true;
+  codecPolicy = "auto";
+  enableHaswellVaapiBridge = true;
+};
+
+# Apply
+sudo nixos-rebuild switch --flake .</code></pre>
+                  <div class="guide-btn-row">
+                    <button type="button" class="btn btn-accent copy-btn" data-copy='programs.omni-browser = { enable = true; codecPolicy = "auto"; enableHaswellVaapiBridge = true; };' data-i18n="btn.copyModule">Copy module snippet</button>
+                    <button type="button" class="btn btn-surface-dark copy-btn" data-copy="nix run github:vnknowledge2014/omni-browser#omni-helium" data-i18n="btn.copyHelium">Copy #omni-helium</button>
+                  </div>
+                </article>
+              </div>
+            </div>
+
+            <!-- Ubuntu / Debian & Linux -->
+            <div role="tabpanel" id="gpanel-ubuntu" aria-labelledby="gtab-ubuntu" hidden="until-found">
+              <div class="guide-grid">
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.verify">Checksum</span>
+                  <h3 class="guide-title" data-i18n="g.ubu.t1">Download &amp; verify SHA-256</h3>
+                  <p class="guide-text" data-i18n="g.ubu.d1">Grab the Debian package and SHA256SUMS.txt from Release v1.1.0.</p>
+                  <pre role="region" aria-label="Linux verify command" tabindex="0"><code>sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
+                  <button type="button" class="btn btn-accent copy-btn" data-copy="sha256sum -c SHA256SUMS.txt --ignore-missing" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.apt">APT package</span>
+                  <h3 class="guide-title" data-i18n="g.ubu.t2">Install .deb via APT</h3>
+                  <p class="guide-text" data-i18n="g.ubu.d2">Installs GTK3, NSS, GBM libs and auto-detects Wayland on Ubuntu/Debian.</p>
+                  <pre role="region" aria-label="Ubuntu APT install command" tabindex="0"><code>sudo apt update &amp;&amp; sudo apt install ./omni-browser_1.1.0_amd64.deb</code></pre>
+                  <button type="button" class="btn btn-surface-dark copy-btn" data-copy="sudo apt update && sudo apt install ./omni-browser_1.1.0_amd64.deb" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+                <article class="guide-card guide-card-wide">
+                  <span class="step-tag" data-i18n="g.tag.portable">Portable</span>
+                  <h3 class="guide-title" data-i18n="g.ubu.t3">Portable AppImage or .tar.gz (Any distro)</h3>
+                  <p class="guide-text" data-i18n="g.ubu.d3">Use AppImage on Fedora, Arch, or Ubuntu without FUSE2 via --appimage-extract-and-run.</p>
+                  <pre role="region" aria-label="AppImage and tarball commands" tabindex="0"><code># AppImage (with FUSE2)
+chmod +x Omni-Browser-v1.1.0-x86_64.AppImage
+./Omni-Browser-v1.1.0-x86_64.AppImage
+
+# Without FUSE2
+./Omni-Browser-v1.1.0-x86_64.AppImage --appimage-extract-and-run
+
+# Portable tarball
+tar -xzf Omni-Browser-v1.1.0-linux-x86_64.tar.gz</code></pre>
+                  <button type="button" class="btn btn-accent copy-btn" data-copy="chmod +x Omni-Browser-v1.1.0-x86_64.AppImage && ./Omni-Browser-v1.1.0-x86_64.AppImage" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+              </div>
+            </div>
+
+            <!-- Windows -->
+            <div role="tabpanel" id="gpanel-windows" aria-labelledby="gtab-windows" hidden="until-found">
+              <div class="guide-grid">
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.ps">PowerShell</span>
+                  <h3 class="guide-title" data-i18n="g.win.t1">Verify checksum in PowerShell</h3>
+                  <p class="guide-text" data-i18n="g.win.d1">Compare the printed SHA-256 hash against SHA256SUMS.txt before launching.</p>
+                  <pre role="region" aria-label="PowerShell hash verification" tabindex="0"><code>(Get-FileHash .\Omni-Browser-v1.1.0-win-x64-setup.exe -Algorithm SHA256).Hash</code></pre>
+                  <button type="button" class="btn btn-accent copy-btn" data-copy="(Get-FileHash .\Omni-Browser-v1.1.0-win-x64-setup.exe -Algorithm SHA256).Hash" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.installer">Installer</span>
+                  <h3 class="guide-title" data-i18n="g.win.t2">Run NSIS per-user setup</h3>
+                  <p class="guide-text" data-i18n="g.win.d2">No Admin rights required. If SmartScreen warns on this unsigned OSS build, click More info then Run anyway.</p>
+                  <a class="btn btn-surface-dark" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-win-x64-setup.exe" data-i18n="dl.btn.winsetup">Download Setup .exe</a>
+                </article>
+                <article class="guide-card guide-card-wide">
+                  <span class="step-tag" data-i18n="g.tag.portable">Portable</span>
+                  <h3 class="guide-title" data-i18n="g.win.t3">Or unpack Portable .zip</h3>
+                  <p class="guide-text" data-i18n="g.win.d3">Extract directly to any folder or USB drive and run omni-browser.exe with zero registry changes.</p>
+                  <pre role="region" aria-label="Windows portable zip extract command" tabindex="0"><code>Expand-Archive .\Omni-Browser-v1.1.0-win-x64-portable.zip -DestinationPath .\OmniBrowser
+.\OmniBrowser\omni-browser.exe</code></pre>
+                  <button type="button" class="btn btn-accent copy-btn" data-copy="Expand-Archive .\Omni-Browser-v1.1.0-win-x64-portable.zip -DestinationPath .\OmniBrowser" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+              </div>
+            </div>
+
+            <!-- macOS -->
+            <div role="tabpanel" id="gpanel-macos" aria-labelledby="gtab-macos" hidden="until-found">
+              <div class="guide-grid">
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.apps">Applications</span>
+                  <h3 class="guide-title" data-i18n="g.mac.t1">Download &amp; copy to Applications</h3>
+                  <p class="guide-text" data-i18n="g.mac.d1">Mount Omni-Browser-v1.1.0-macOS-x86_64.dmg and drag Omni Browser.app into /Applications.</p>
+                  <a class="btn btn-accent" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-macOS-x86_64.dmg" data-i18n="dl.btn.macos">Download DMG</a>
+                </article>
+                <article class="guide-card guide-card-wide">
+                  <span class="step-tag" data-i18n="g.tag.gatekeeper">Gatekeeper</span>
+                  <h3 class="guide-title" data-i18n="g.mac.t2">Clear ad-hoc Gatekeeper flag once</h3>
+                  <p class="guide-text" data-i18n="g.mac.d2">Because this OSS DMG has no Apple Developer ID certificate, run xattr once before opening.</p>
+                  <pre role="region" aria-label="macOS quarantine command" tabindex="0"><code>xattr -cr "/Applications/Omni Browser.app"
+open -a "Omni Browser"</code></pre>
+                  <button type="button" class="btn btn-surface-dark copy-btn" data-copy='xattr -cr "/Applications/Omni Browser.app"' data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+              </div>
+            </div>
+
+            <!-- Android -->
+            <div role="tabpanel" id="gpanel-android" aria-labelledby="gtab-android" hidden="until-found">
+              <div class="guide-grid">
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.apk">Android APK</span>
+                  <h3 class="guide-title" data-i18n="g.and.t1">Install on phone (Android 8.0+)</h3>
+                  <p class="guide-text" data-i18n="g.and.d1">Download the universal APK (arm64-v8a, armeabi-v7a, x86_64), allow Install unknown apps, and tap to install.</p>
+                  <a class="btn btn-accent" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-android.apk" data-i18n="dl.btn.apk">Download Android APK</a>
+                </article>
+                <article class="guide-card guide-card-wide">
+                  <span class="step-tag" data-i18n="g.tag.adb">Install via ADB</span>
+                  <h3 class="guide-title" data-i18n="g.and.t2">Or install via ADB</h3>
+                  <p class="guide-text" data-i18n="g.and.d2">Push cleanly from your laptop over USB debugging.</p>
+                  <pre role="region" aria-label="ADB install command" tabindex="0"><code>adb install -r OmniBrowserMobile-v1.1.0-android.apk</code></pre>
+                  <button type="button" class="btn btn-surface-dark copy-btn" data-copy="adb install -r OmniBrowserMobile-v1.1.0-android.apk" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+              </div>
+            </div>
+
+            <!-- iOS -->
+            <div role="tabpanel" id="gpanel-ios" aria-labelledby="gtab-ios" hidden="until-found">
+              <div class="guide-grid">
+                <article class="guide-card">
+                  <span class="step-tag" data-i18n="g.tag.sideload">Sideload</span>
+                  <h3 class="guide-title" data-i18n="g.ios.t1">Sideload unsigned IPA</h3>
+                  <p class="guide-text" data-i18n="g.ios.d1">Install OmniBrowserMobile-v1.1.0-ios-unsigned.ipa via AltStore, SideStore, Sideloadly, or TrollStore.</p>
+                  <a class="btn btn-accent" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-ios-unsigned.ipa" data-i18n="dl.btn.ipa">Download unsigned IPA</a>
+                </article>
+                <article class="guide-card guide-card-wide">
+                  <span class="step-tag" data-i18n="g.tag.xcode">Xcode build</span>
+                  <h3 class="guide-title" data-i18n="g.ios.t2">Build in Xcode with free Apple ID</h3>
+                  <p class="guide-text" data-i18n="g.ios.d2">Unzip the XCFramework into mobile/ios/Frameworks/ and hit Run.</p>
+                  <pre role="region" aria-label="Unzip XCFramework command" tabindex="0"><code>unzip OmniMobileCore-v1.1.0.xcframework.zip -d mobile/ios/Frameworks/</code></pre>
+                  <button type="button" class="btn btn-surface-dark copy-btn" data-copy="unzip OmniMobileCore-v1.1.0.xcframework.zip -d mobile/ios/Frameworks/" data-i18n="btn.copyCmd">Copy command</button>
+                </article>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: Verified Core Stack (light ground) -->
+    <section class="section section-light proof-section" id="stack" aria-labelledby="stack-heading">
+      <div class="stack-grid">
+        <div class="stack-tile stack-lead tile-brass" data-reveal>
+          <h2 id="stack-heading" class="stack-heading" data-i18n="stack.heading">Verified core stack</h2>
+        </div>
+        <div class="stack-tile tile-surface" data-reveal><span class="stack-mark">brave-core</span></div>
+        <div class="stack-tile tile-surface" data-reveal><span class="stack-mark">adblock-rust</span></div>
+        <div class="stack-tile tile-surface" data-reveal><span class="stack-mark">GraphProtocol 2.2</span></div>
+        <div class="stack-tile tile-surface" data-reveal><span class="stack-mark">AES-256-GCM</span></div>
+        <div class="stack-tile tile-surface" data-reveal><span class="stack-mark">ML-DSA-65 PQC</span></div>
+        <div class="stack-tile tile-surface" data-reveal><span class="stack-mark">SwiftUI + Compose</span></div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: Architecture Diagram (dark ground) -->
     <section class="section section-dark arch-section" id="architecture" aria-labelledby="arch-heading">
       <div class="wrap">
         <h2 id="arch-heading" class="section-display" data-i18n="arch.heading" data-reveal>From desktop to phone</h2>
 
         <div class="stage-bar" data-ui data-reveal>
           <div class="stage-col stage-s1">
-            <div class="stage-block block-brass">
-              <span class="stage-time">&lt; 5 ms</span>
-            </div>
+            <div class="stage-block block-brass"><span class="stage-time">&lt; 5 ms</span></div>
             <p class="stage-copy" data-i18n="arch.s1">First, launch native shell and local start hub.</p>
           </div>
           <div class="stage-col stage-s2">
-            <div class="stage-block block-paper">
-              <span class="stage-time">&lt; 1 ms</span>
-            </div>
+            <div class="stage-block block-paper"><span class="stage-time">&lt; 1 ms</span></div>
             <p class="stage-copy" data-i18n="arch.s2">Second, filter trackers inside Rust Shields.</p>
           </div>
           <div class="stage-col stage-s3">
-            <div class="stage-block block-muted">
-              <span class="stage-time">AES-256</span>
-            </div>
+            <div class="stage-block block-muted"><span class="stage-time">AES-256</span></div>
             <p class="stage-copy" data-i18n="arch.s3">Third, merge encrypted shards with LWW rules.</p>
           </div>
           <div class="stage-col stage-s4">
-            <div class="stage-block block-surface-dark">
-              <span class="stage-time">ML-DSA-65</span>
-            </div>
+            <div class="stage-block block-surface-dark"><span class="stage-time">ML-DSA-65</span></div>
             <p class="stage-copy" data-i18n="arch.s4">Fourth, pair iOS or Android over LAN with QR PQC.</p>
           </div>
         </div>
@@ -347,55 +520,39 @@
               <title id="arch-svg-title">Omni Browser Desktop to Mobile Architecture</title>
               <desc id="arch-svg-desc">Desktop brave-core and Electron shells connect to omni_gap_runtime over Unix Domain Socket, sync encrypted shards to a private GitHub repository, and pair over lan+pqc QR with iOS SwiftUI and Android Compose apps running omni_mobile_core.</desc>
               <rect x="0" y="0" width="960" height="256" rx="6" fill="#242320"/>
-
-              <!-- Arrows (orthogonal r=8 elbows, strictly before label masks and nodes) -->
               <path d="M 208 88 L 248 88" fill="none" stroke="#b8b7b0" stroke-width="2"/>
               <path d="M 244 82 L 252 88 L 244 94" fill="none" stroke="#b8b7b0" stroke-width="2"/>
-
               <path d="M 432 88 L 476 88 Q 484 88 484 80 L 484 64 Q 484 56 492 56 L 520 56" fill="none" stroke="#bfb21a" stroke-width="2"/>
               <path d="M 516 50 L 524 56 L 516 62" fill="none" stroke="#bfb21a" stroke-width="2"/>
-
               <path d="M 432 104 L 476 104 Q 484 104 484 112 L 484 184 Q 484 192 492 192 L 520 192" fill="none" stroke="#b8b7b0" stroke-width="2"/>
               <path d="M 516 186 L 524 192 L 516 198" fill="none" stroke="#b8b7b0" stroke-width="2"/>
-
               <path d="M 696 56 L 732 56 Q 740 56 740 64 L 740 100 Q 740 108 748 108 L 768 108" fill="none" stroke="#bfb21a" stroke-width="2"/>
               <path d="M 764 102 L 772 108 L 764 114" fill="none" stroke="#bfb21a" stroke-width="2"/>
-
               <path d="M 696 192 L 732 192 Q 740 192 740 184 L 740 140 Q 740 132 748 132 L 768 132" fill="none" stroke="#b8b7b0" stroke-width="2"/>
               <path d="M 764 126 L 772 132 L 764 138" fill="none" stroke="#b8b7b0" stroke-width="2"/>
-
-              <!-- Opaque label masks (paint order before nodes) -->
               <rect x="444" y="28" width="68" height="20" rx="4" fill="#242320"/>
               <text x="478" y="42" text-anchor="middle" fill="#bfb21a" font-size="13" font-family="Albert Sans, sans-serif">HTTPS</text>
-
               <rect x="436" y="198" width="84" height="20" rx="4" fill="#242320"/>
               <text x="478" y="212" text-anchor="middle" fill="#e8e8e3" font-size="13" font-family="Albert Sans, sans-serif">lan+pqc://</text>
-
               <rect x="208" y="60" width="44" height="20" rx="4" fill="#242320"/>
               <text x="230" y="74" text-anchor="middle" fill="#e8e8e3" font-size="13" font-family="Albert Sans, sans-serif">UDS</text>
-
-              <!-- 5 Nodes on 4px grid -->
               <rect x="24" y="48" width="184" height="96" rx="6" fill="#181715"/>
               <text x="40" y="84" fill="#e8e8e3" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">Desktop Core</text>
-              <text x="40" y="108" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">macOS · Linux · Win</text>
+              <text x="40" y="108" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">macOS &middot; Linux &middot; Win</text>
               <text x="40" y="128" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">Rust Shields + Metal</text>
-
               <rect x="252" y="48" width="180" height="96" rx="6" fill="#bfb21a"/>
               <text x="268" y="84" fill="#181715" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">GAP v2.2.0</text>
               <text x="268" y="108" fill="#181715" font-size="13" font-family="Albert Sans, sans-serif">omni_gap_runtime</text>
               <text x="268" y="128" fill="#181715" font-size="13" font-family="Albert Sans, sans-serif">A2A lite + BLAKE3</text>
-
               <rect x="524" y="20" width="172" height="72" rx="6" fill="#181715"/>
               <text x="540" y="52" fill="#e8e8e3" font-size="16" font-weight="600" font-family="Albert Sans, sans-serif">GitHub Private</text>
               <text x="540" y="74" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">E2EE shards + HMAC</text>
-
               <rect x="524" y="156" width="172" height="72" rx="6" fill="#181715"/>
               <text x="540" y="188" fill="#e8e8e3" font-size="16" font-weight="600" font-family="Albert Sans, sans-serif">LAN PQC QR</text>
               <text x="540" y="210" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">ML-DSA-65 + Ed25519</text>
-
               <rect x="772" y="72" width="164" height="96" rx="6" fill="#e8e8e3"/>
               <text x="788" y="108" fill="#181715" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">iOS &amp; Android</text>
-              <text x="788" y="132" fill="#52514b" font-size="13" font-family="Albert Sans, sans-serif">SwiftUI · Compose</text>
+              <text x="788" y="132" fill="#52514b" font-size="13" font-family="Albert Sans, sans-serif">SwiftUI &middot; Compose</text>
               <text x="788" y="152" fill="#52514b" font-size="13" font-family="Albert Sans, sans-serif">omni_mobile_core</text>
             </svg>
           </div>
@@ -404,34 +561,7 @@
       </div>
     </section>
 
-    <!-- SECTION 4: PROOF: Large marks on tiles (light ground) -->
-    <section class="section section-light proof-section" id="stack" aria-labelledby="stack-heading">
-      <div class="stack-grid">
-        <div class="stack-tile stack-lead tile-brass" data-reveal>
-          <h2 id="stack-heading" class="stack-heading" data-i18n="stack.heading">Verified core stack</h2>
-        </div>
-        <div class="stack-tile tile-surface" data-reveal>
-          <span class="stack-mark">brave-core</span>
-        </div>
-        <div class="stack-tile tile-surface" data-reveal>
-          <span class="stack-mark">adblock-rust</span>
-        </div>
-        <div class="stack-tile tile-surface" data-reveal>
-          <span class="stack-mark">GraphProtocol 2.2</span>
-        </div>
-        <div class="stack-tile tile-surface" data-reveal>
-          <span class="stack-mark">AES-256-GCM</span>
-        </div>
-        <div class="stack-tile tile-surface" data-reveal>
-          <span class="stack-mark">ML-DSA-65 PQC</span>
-        </div>
-        <div class="stack-tile tile-surface" data-reveal>
-          <span class="stack-mark">SwiftUI + Compose</span>
-        </div>
-      </div>
-    </section>
-
-    <!-- SECTION 5: FAQ: Accordion of filled tiles (light ground) -->
+    <!-- SECTION 7: FAQ & Direct Downloads (light ground) -->
     <section class="section section-light faq-section" id="faq" aria-labelledby="faq-heading">
       <div class="faq-layout">
         <div class="faq-head">
@@ -442,48 +572,33 @@
             <summary><span data-i18n="faq.q1">Why does macOS ask about Gatekeeper on first launch?</span><span class="faq-plus" aria-hidden="true"></span></summary>
             <p class="faq-answer" data-i18n="faq.a1">The v1.1.0 DMG is ad-hoc signed without an Apple Developer ID certificate. Drag the app to Applications and run <code>xattr -cr "/Applications/Omni Browser.app"</code> once to open it.</p>
           </details>
-
           <details class="faq-tile" name="omni-faq" data-reveal>
-            <summary><span data-i18n="faq.q2">How do I install Omni Browser on iPhone or Android?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a2">On iPhone: sideload the unsigned <code>arm64</code> IPA via AltStore/SideStore, or unzip the XCFramework into Xcode. On Android 8.0+: install <code>OmniBrowserMobile-v1.1.0-android.apk</code> with native Rust JNI libraries bundled for arm64-v8a, armeabi-v7a, and x86_64.</p>
+            <summary><span data-i18n="faq.q2">How do I install on NixOS, Ubuntu, or Windows?</span><span class="faq-plus" aria-hidden="true"></span></summary>
+            <p class="faq-answer" data-i18n="faq.a2">Follow the step-by-step <a href="#install-guide">Install Guide</a> above for copyable Nix Flake, Ubuntu APT <code>.deb</code>, portable <code>.AppImage</code>, and Windows PowerShell/NSIS instructions.</p>
           </details>
-
           <details class="faq-tile" name="omni-faq" data-reveal>
             <summary><span data-i18n="faq.q3">Does E2EE Cloud Sync expose my data to GitHub?</span><span class="faq-plus" aria-hidden="true"></span></summary>
             <p class="faq-answer" data-i18n="faq.a3">No. Keys derive locally from your passphrase with Scrypt (<code>N=65536</code>) and HKDF-SHA256. Each shard encrypts with AES-256-GCM before upload, and only private repositories are allowed.</p>
           </details>
-
           <details class="faq-tile" name="omni-faq" data-reveal>
             <summary><span data-i18n="faq.q4">How does mobile AI talk to my Mac or NixOS box?</span><span class="faq-plus" aria-hidden="true"></span></summary>
             <p class="faq-answer" data-i18n="faq.a4">Scan the GAP v2.2.0 QR code from Desktop to establish a hybrid ML-DSA-65 + Ed25519 trust entry. You can also switch directly to Ollama LAN or HTTPS BYOK keys in Settings.</p>
           </details>
-
           <details class="faq-tile" name="omni-faq" data-reveal>
-            <summary><span data-i18n="faq.q5">How do I install on Linux, NixOS, or Windows?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a5">On Debian/Ubuntu install the <code>.deb</code>, or run the portable <code>.AppImage</code> / <code>.tar.gz</code>. On NixOS run <code>nix run github:vnknowledge2014/omni-browser</code>. On Windows run the NSIS <code>-setup.exe</code> or unpack the portable <code>.zip</code>.</p>
-          </details>
-
-          <details class="faq-tile" name="omni-faq" data-reveal>
-            <summary><span data-i18n="faq.q6">What happens when I tap Burn Private?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a6">All private tabs close immediately and their non-persistent web data store is discarded and purged. AdGuard rules still protect private and Tor sessions while browsing.</p>
-          </details>
-
-          <details class="faq-tile" name="omni-faq" data-reveal>
-            <summary><span data-i18n="faq.q7">What license covers Omni Browser?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a7">Omni Browser is open source under the Apache License 2.0. Inspect the full codebase, Rust cores, SwiftUI and Compose clients, and CI workflows on GitHub.</p>
+            <summary><span data-i18n="faq.q5">What happens when I tap Burn Private?</span><span class="faq-plus" aria-hidden="true"></span></summary>
+            <p class="faq-answer" data-i18n="faq.a5">All private tabs close immediately and their non-persistent web data store is discarded and purged. AdGuard rules still protect private and Tor sessions while browsing.</p>
           </details>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 6: CTA: The action tile (6-platform accessible tabs) -->
     <section class="section section-light cta-section" id="download" aria-labelledby="download-heading">
       <div class="cta-row">
         <div class="cta-flank cta-flank-photo" aria-hidden="true">
           <img src="./images/gap-system1-router.jpg" alt="" width="1000" height="625" loading="lazy">
         </div>
 
-        <div class="cta-center tile-brass" data-reveal>
+        <div class="cta-center tile-brass" data-tabs-group data-reveal>
           <div class="cta-head-line">
             <h2 id="download-heading" class="cta-heading" data-i18n="dl.heading">Install Omni Browser</h2>
             <span class="dl-version" id="release-version">v1.1.0</span>
@@ -491,13 +606,13 @@
           <p class="cta-sub" data-i18n="dl.sub">Download verified binaries directly from GitHub Releases and check SHA-256 sums.</p>
 
           <div class="dl-tabs">
-            <div class="dl-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Download platforms">
-              <button type="button" class="dl-tab" role="tab" id="tab-macos" aria-selected="true" focusgroupstart data-panel="panel-macos">macOS</button>
-              <button type="button" class="dl-tab" role="tab" id="tab-linux" aria-selected="false" data-panel="panel-linux">Linux / NixOS</button>
-              <button type="button" class="dl-tab" role="tab" id="tab-windows" aria-selected="false" data-panel="panel-windows">Windows</button>
-              <button type="button" class="dl-tab" role="tab" id="tab-ios" aria-selected="false" data-panel="panel-ios">iOS</button>
-              <button type="button" class="dl-tab" role="tab" id="tab-android" aria-selected="false" data-panel="panel-android">Android</button>
-              <button type="button" class="dl-tab" role="tab" id="tab-sha" aria-selected="false" data-panel="panel-sha">SHA-256</button>
+            <div class="tablist-scroll" focusgroup="tablist nomemory" role="tablist" aria-label="Download platforms">
+              <button type="button" class="os-tab os-tab-brass" role="tab" id="tab-macos" aria-selected="true" focusgroupstart data-panel="panel-macos">macOS</button>
+              <button type="button" class="os-tab os-tab-brass" role="tab" id="tab-linux" aria-selected="false" data-panel="panel-linux">Linux / NixOS</button>
+              <button type="button" class="os-tab os-tab-brass" role="tab" id="tab-windows" aria-selected="false" data-panel="panel-windows">Windows</button>
+              <button type="button" class="os-tab os-tab-brass" role="tab" id="tab-ios" aria-selected="false" data-panel="panel-ios">iOS</button>
+              <button type="button" class="os-tab os-tab-brass" role="tab" id="tab-android" aria-selected="false" data-panel="panel-android">Android</button>
+              <button type="button" class="os-tab os-tab-brass" role="tab" id="tab-sha" aria-selected="false" data-panel="panel-sha">SHA-256</button>
             </div>
 
             <div class="dl-panels">
@@ -505,7 +620,7 @@
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
                     <span id="meta-macos-name">Omni-Browser-v1.1.0-macOS-x86_64.dmg</span>
-                    <span class="tabular" id="meta-macos-size">Intel x86_64</span>
+                    <span class="tabular" id="meta-macos-size">192 MB</span>
                   </div>
                   <div class="dl-actions">
                     <a class="btn btn-dark" id="link-macos" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-macOS-x86_64.dmg" data-i18n="dl.btn.macos">Download DMG</a>
@@ -518,14 +633,13 @@
               <div role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" hidden="until-found">
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
-                    <span id="meta-linux-name">omni-browser_1.1.0_amd64.deb · .AppImage · .tar.gz</span>
-                    <span class="tabular" id="meta-linux-size">Linux x86_64</span>
+                    <span id="meta-linux-name">omni-browser_1.1.0_amd64.deb</span>
+                    <span class="tabular" id="meta-linux-size">132 MB (.deb)</span>
                   </div>
                   <div class="dl-actions">
                     <a class="btn btn-dark" id="link-linux-deb" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/omni-browser_1.1.0_amd64.deb" data-i18n="dl.btn.deb">Download .deb</a>
                     <a class="btn btn-paper" id="link-linux-appimage" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-x86_64.AppImage" data-i18n="dl.btn.appimage">Download AppImage</a>
                     <a class="btn btn-paper" id="link-linux-tar" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-linux-x86_64.tar.gz" data-i18n="dl.btn.tar">.tar.gz</a>
-                    <button type="button" class="btn btn-paper copy-btn" data-copy="nix run github:vnknowledge2014/omni-browser" data-i18n="dl.copy.nix">Copy Nix command</button>
                   </div>
                   <pre role="region" aria-label="NixOS flake run command" tabindex="0"><code>nix run github:vnknowledge2014/omni-browser</code></pre>
                 </div>
@@ -535,13 +649,13 @@
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
                     <span id="meta-win-name">Omni-Browser-v1.1.0-win-x64-setup.exe</span>
-                    <span class="tabular" id="meta-win-size">Windows x64</span>
+                    <span class="tabular" id="meta-win-size">177 MB</span>
                   </div>
                   <div class="dl-actions">
                     <a class="btn btn-dark" id="link-win-setup" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-win-x64-setup.exe" data-i18n="dl.btn.winsetup">Download Setup .exe</a>
                     <a class="btn btn-paper" id="link-win-zip" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-win-x64-portable.zip" data-i18n="dl.btn.winzip">Portable .zip</a>
                   </div>
-                  <p class="dl-note" data-i18n="dl.win.note">Per-user NSIS installer requires no admin privileges and includes an uninstaller. Portable zip extracts and runs directly.</p>
+                  <p class="dl-note" data-i18n="dl.win.note">Per-user NSIS installer requires no admin privileges and includes an uninstaller.</p>
                 </div>
               </div>
 
@@ -549,15 +663,13 @@
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
                     <span id="meta-ipa-name">OmniBrowserMobile-v1.1.0-ios-unsigned.ipa</span>
-                    <span class="tabular" id="meta-ipa-size">arm64</span>
+                    <span class="tabular" id="meta-ipa-size">2.0 MB</span>
                   </div>
                   <div class="dl-actions">
                     <a class="btn btn-dark" id="link-ipa" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-ios-unsigned.ipa" data-i18n="dl.btn.ipa">Download unsigned IPA</a>
                     <a class="btn btn-paper" id="link-xcfwk" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniMobileCore-v1.1.0.xcframework.zip" data-i18n="dl.btn.xcfwk">Download XCFramework</a>
-                    <button type="button" class="btn btn-paper copy-btn" id="copy-xcfwk" data-copy="unzip OmniMobileCore-v1.1.0.xcframework.zip -d mobile/ios/Frameworks/" data-i18n="dl.copy.unzip">Copy unzip command</button>
                   </div>
                   <pre role="region" aria-label="Unzip XCFramework command" tabindex="0"><code id="code-xcfwk">unzip OmniMobileCore-v1.1.0.xcframework.zip -d mobile/ios/Frameworks/</code></pre>
-                  <p class="dl-note" data-i18n="dl.ipa.note">Install arm64 unsigned IPA using AltStore, SideStore, Sideloadly, or TrollStore.</p>
                 </div>
               </div>
 
@@ -565,13 +677,13 @@
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
                     <span id="meta-apk-name">OmniBrowserMobile-v1.1.0-android.apk</span>
-                    <span class="tabular" id="meta-apk-size">Universal APK</span>
+                    <span class="tabular" id="meta-apk-size">28 MB</span>
                   </div>
                   <div class="dl-actions">
                     <a class="btn btn-dark" id="link-apk" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-android.apk" data-i18n="dl.btn.apk">Download Android APK</a>
                     <a class="btn btn-paper" href="https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.1.0" id="link-release-page" data-i18n="dl.btn.notes">Release notes</a>
                   </div>
-                  <p class="dl-note" data-i18n="dl.apk.note">Android 8.0+ (API 26) universal APK with native Rust JNI libraries for arm64-v8a, armeabi-v7a, and x86_64.</p>
+                  <p class="dl-note" data-i18n="dl.apk.note">Android 8.0+ universal APK with native Rust JNI libraries (arm64-v8a, armeabi-v7a, x86_64).</p>
                 </div>
               </div>
 
@@ -579,7 +691,7 @@
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
                     <span>SHA256SUMS.txt</span>
-                    <span class="tabular" id="meta-sha-size">All platforms</span>
+                    <span class="tabular" id="meta-sha-size">932 B</span>
                   </div>
                   <div class="dl-actions">
                     <a class="btn btn-dark" id="link-sha" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/SHA256SUMS.txt" data-i18n="dl.btn.sha">Download checksums</a>
@@ -604,16 +716,12 @@
         <svg viewBox="0 0 960 220" width="960" height="220" preserveAspectRatio="xMinYMax meet" role="img" aria-labelledby="foot-mark-title foot-mark-desc">
           <title id="foot-mark-title">Omni Browser block mark</title>
           <desc id="foot-mark-desc">Four geometric color blocks spelling OMNI across the footer.</desc>
-          <!-- O block -->
           <rect x="0" y="20" width="237" height="200" rx="6" fill="#e8e8e3"/>
           <rect x="52" y="64" width="133" height="112" rx="6" fill="#181715"/>
-          <!-- M block -->
           <rect x="241" y="0" width="237" height="220" rx="6" fill="#bfb21a"/>
           <polygon points="285,220 285,48 332,48 360,118 388,48 435,48 435,220 398,220 398,118 372,182 348,182 322,118 322,220" fill="#181715"/>
-          <!-- N block -->
           <rect x="482" y="52" width="237" height="168" rx="6" fill="#242320"/>
           <polygon points="532,220 532,88 570,88 634,172 634,88 669,88 669,220 631,220 567,136 567,220" fill="#e8e8e3"/>
-          <!-- I block -->
           <rect x="723" y="88" width="237" height="132" rx="6" fill="#52514b"/>
           <rect x="822" y="114" width="39" height="82" rx="4" fill="#e8e8e3"/>
         </svg>
@@ -622,19 +730,19 @@
       <div class="footer-grid">
         <div class="footer-links">
           <div>
-            <p class="footer-col-title" data-i18n="ft.releases">Releases</p>
+            <p class="footer-col-title" data-i18n="ft.films">Films</p>
             <ul>
+              <li><a href="#film">Launch Film (0:35)</a></li>
+              <li><a href="#demo">Feature Demo (0:42)</a></li>
               <li><a href="https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.1.0">v1.1.0 Release</a></li>
-              <li><a href="https://github.com/vnknowledge2014/omni-browser/releases">All Releases</a></li>
-              <li><a href="./release-manifest.json">Manifest JSON</a></li>
             </ul>
           </div>
           <div>
             <p class="footer-col-title" data-i18n="ft.desktop">Desktop</p>
             <ul>
-              <li><a href="#download">macOS &amp; Windows</a></li>
-              <li><a href="#download">Linux / NixOS</a></li>
-              <li><a href="#board">Tor &amp; Private Mode</a></li>
+              <li><a href="#install-guide">NixOS Flake Guide</a></li>
+              <li><a href="#install-guide">Ubuntu &amp; Linux Guide</a></li>
+              <li><a href="#install-guide">Windows &amp; macOS</a></li>
             </ul>
           </div>
           <div>
@@ -656,13 +764,13 @@
         </div>
         <div class="footer-meta">
           <p>github.com/vnknowledge2014/omni-browser</p>
-          <p data-i18n="ft.license">Apache License 2.0 · Zero-cost GitHub Pages</p>
+          <p data-i18n="ft.license">Apache License 2.0 &middot; Zero-cost GitHub Pages</p>
         </div>
       </div>
 
       <div class="footer-bottom">
-        <p data-i18n="ft.copy">© 2026 The Omni Browser Authors.</p>
-        <a class="btn btn-accent" href="#" data-i18n="ft.top">Back to top</a>
+        <p data-i18n="ft.copy">&copy; 2026 The Omni Browser Authors.</p>
+        <a class="btn btn-accent" href="#film" data-i18n="ft.top">Back to top</a>
       </div>
     </div>
   </footer>

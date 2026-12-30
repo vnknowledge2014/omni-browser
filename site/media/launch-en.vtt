@@ -1,0 +1,25 @@
+WEBVTT
+
+00:00.000 --> 00:04.000
+A browser built for depth. Omni Browser v1.1.0.
+
+00:04.000 --> 00:08.000
+Spatial Split Grid: 6 presets, no pane cap, 120Hz Metal.
+
+00:08.000 --> 00:12.000
+Rust Omni Shields: 229 scriptlets, 0 IPC, under 1ms filter time.
+
+00:12.000 --> 00:16.000
+Omni AI and GraphProtocol v2.2.0: prompt-firewalled in Rust.
+
+00:16.000 --> 00:20.000
+Zero-Knowledge E2EE Sync: AES-256-GCM, Scrypt 65,536, HMAC-SHA256.
+
+00:20.000 --> 00:26.000
+Five platforms, one Rust core: macOS, Linux, Windows, iOS, and Android.
+
+00:26.000 --> 00:32.000
+Split without limits. Private and Tor isolated. Local AI. Built for speed.
+
+00:32.000 --> 00:35.000
+Omni Browser v1.1.0. Free. Open source. Apache 2.0.

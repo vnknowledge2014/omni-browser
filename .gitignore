@@ -58,3 +58,12 @@ mobile/android/local.properties
 
 # Taste Skill inspection workspace
 .taste-skill/
+
+# HyperFrames video build scratch (final compressed MP4s live in site/media/)
+video/out/
+video/audio/
+video/.hyperframes/
+**/.hyperframes/
+video/node_modules/
+video/launch/assets/audio/
+video/demo/assets/audio/

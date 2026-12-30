@@ -1,25 +1,25 @@
 # Omni Browser — DESIGN.md
 
 ## Overview
-- Archetype: **The Well-Kept Board** (`dense-tiles`, Newsprint and Brass).
-- Audience: developers, privacy users, macOS/iOS power browsers.
-- Flat editorial poster grid; zero gradients, glass, or resting shadows.
+- Archetype: **Cinema Board** (`dense-tiles` meets Apple Keynote product film).
+- Audience: developers, privacy users, 5-OS power browsers.
+- Flat editorial surfaces with real 720p H.264 films; zero clutter.
 - Bilingual EN/VI (`<html lang>` toggle), `$0/mo` GitHub Pages.
 
 ## Colors
-- Light: canvas `#e8e8e3`, surface `#dcdcd6`, ink `#181715`, ink-2 `#52514b`, accent `#685f00`, ok `#1b6e3c`, warn `#8a4f00`.
+- Light: canvas `#e8e8e3`, surface `#dcdcd6`, ink `#181715`, ink-2 `#3d3c37`, accent `#524a00`, ok `#1b6e3c`, warn `#8a4f00`.
 - Dark: canvas `#181715`, surface `#242320`, ink `#e8e8e3`, ink-2 `#b8b7b0`, accent `#bfb21a`, ok `#4fc982`, warn `#f0b04a`.
 - Brass fill `#bfb21a` always pairs with dark ink `#181715` (`8.2:1`).
 
 ## Typography
 - Display & body: `Albert Sans` (400, 500, 600, `display=swap`).
-- Monospace: `JetBrains Mono` strictly inside `<code>`/`<pre>`.
-- 5 steps: `13px`, `17px`, `22px`, `clamp(32px,4vw,60px)`, `clamp(48px,6.4vw,96px)`.
+- Monospace: system monospace strictly inside `<code>`/`<pre>`.
+- 5 steps: `13px`, `17px`, `22px`, `clamp(32px,4vw,60px)`, `clamp(48px,6.4vw,92px)`.
 - Display tracking `-0.035em`, leading `1.0`. Headings `<= 2` lines.
 
 ## Layout
-- 12-col CSS Grid on 4px rhythm; `8px` gaps; `12px` margins.
-- Sections flip `#e8e8e3` <-> `#181715` without divider lines.
+- 12-col CSS Grid on 4px rhythm; `8px` gaps; `24px` margins (`16px` mobile).
+- Sections alternate `#181715` <-> `#e8e8e3` with zero divider hairlines.
 - Breakpoints: `1440px`, `768px`, `390px` (`>= 44px` controls).
 
 ## Elevation & Depth
@@ -27,22 +27,22 @@
 - Zero resting shadows, zero `1px` borders, zero `backdrop-blur`.
 
 ## Shapes
-- Single radius: `6px` on tiles, frames, panels, buttons, tabs.
+- Single radius: `6px` on video frames, tiles, panels, buttons, tabs.
 - Buttons: flat filled rectangles (`min-height: 44px`).
 
 ## Components
-- Departure board rows (`76px` closed -> brass detail open, `4px` gaps).
-- Macro `data-ui` tiles (`6x4`, `6x2`, `3x4`, `3x2`) with live split demo.
-- Download tabs (`focusgroup` + `aria-selected` + `hidden="until-found"`).
-- Exclusive FAQ `<details name="omni-faq">` tiles + `3px` focus ring.
+- Cinema Hero `<video>` (`autoplay muted loop`, Play/Pause, Mute, Fullscreen).
+- Feature Demo `<video>` (`loading="lazy"`) with 5 interactive chapter buttons.
+- 6-OS Install Guide & Download tabs (`focusgroup`, `hidden="until-found"`).
+- Departure board rows, live split mosaic, exclusive FAQ `<details>`.
 
 ## Motion & Game-Feel
-- Signature move: `Shutter image` `clip-path` (`1.1s`) on hero lead.
-- Staggered `transform`/`opacity` reveals (`60ms`), compositor-only.
-- Opt-in via `prefers-reduced-motion: no-preference`; visible without JS.
+- Two HyperFrames 120/116 BPM videos with CC0 soundtracks + VTT captions.
+- Staggered compositor-only `transform`/`opacity` reveals (`60ms`).
+- Opt-in via `prefers-reduced-motion: no-preference`; JS pauses autoplay.
 
 ## Do's and Don'ts
-- **Do:** Real screenshots, crisp SVGs, zero emoji, WCAG AA text.
+- **Do:** Real UI films, crisp SVGs, copyable OS commands, WCAG AA.
 - **Do:** English steps `<= 20` words, prose `<= 25` words.
-- **Don't:** Gradients, purple glow, pills, `01/02/03`, or slop words.
+- **Don't:** Gradients, purple glow, pills, emoji, or slop words.
 - **Don't:** Permanently hide content behind JS or wrap headings `> 2` lines.
