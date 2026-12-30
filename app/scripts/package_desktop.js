@@ -187,6 +187,7 @@ function packageLinux(appDir, tag, ver, outDir) {
     console.log('==> Packaging portable .AppImage...');
     const appImageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-appdir-'));
     try {
+      fs.chmodSync(appImageDir, 0o755);
       fs.cpSync(appDir, path.join(appImageDir, 'usr'), { recursive: true, verbatimSymlinks: true });
       fs.writeFileSync(
         path.join(appImageDir, 'AppRun'),
@@ -208,6 +209,8 @@ function packageLinux(appDir, tag, ver, outDir) {
       if (fs.existsSync(MASTER_ICON_PNG)) {
         fs.copyFileSync(MASTER_ICON_PNG, path.join(appImageDir, 'omni-browser.png'));
       }
+      execFileSync('chmod', ['-R', 'a+rX', appImageDir], { stdio: 'inherit' });
+      fs.chmodSync(path.join(appImageDir, 'AppRun'), 0o755);
       const appImageOut = path.join(outDir, `Omni-Browser-${tag}-x86_64.AppImage`);
       execFileSync(appImageTool, [appImageDir, appImageOut], {
         env: { ...process.env, ARCH: 'x86_64', APPIMAGE_EXTRACT_AND_RUN: '1' },
