@@ -1,7 +1,8 @@
 use gap_core::clock::{Clock, SystemClock};
 use gap_sec::pairing::{HybridPeerKeypair, HybridPeerPublicKey, SignedPairingToken, generate_pairing_nonce};
 use omni_mobile_core::adblock::{
-    compile_wk_content_rule_list, cosmetic_css_for_host, strip_tracking_params,
+    compile_wk_content_rule_list, cosmetic_css_for_host, should_block_request,
+    strip_tracking_params,
 };
 use omni_mobile_core::e2ee_sync::{
     decrypt_shard_envelope, encrypt_shard_envelope, merge_workspace_lww, sign_manifest_bytes,
@@ -110,6 +111,24 @@ example.com##.keep-me
     assert_eq!(stripped["changed"], true);
     assert_eq!(stripped["strippedCount"], 3);
     assert_eq!(stripped["url"], "https://example.com/article?id=42");
+
+    // Android shouldInterceptRequest matcher
+    assert_eq!(
+        should_block_request("https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "example.com", user_rules, true)["blocked"],
+        true
+    );
+    assert_eq!(
+        should_block_request("https://safe-cdn.example/lib.js", "example.com", user_rules, true)["blocked"],
+        false
+    );
+    assert_eq!(
+        should_block_request("https://evil-tracker.example/pixel.gif", "example.com", user_rules, true)["blocked"],
+        true
+    );
+    assert_eq!(
+        should_block_request("https://evil-tracker.example/app.js", "evil-tracker.example", user_rules, true)["blocked"],
+        false
+    );
 }
 
 #[test]

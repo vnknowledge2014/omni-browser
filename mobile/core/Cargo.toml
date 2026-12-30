@@ -1,6 +1,6 @@
 [package]
 name = "omni_mobile_core"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Shared Rust core for Omni Browser Mobile (iOS/Android): E2EE sync, AdGuard/WKContentRuleList, GAP v2.2.0 LAN PQC pairing, and Omni AI spotlighting"
@@ -13,8 +13,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 name = "omni-mobile-cli"
 path = "src/bin/omni_mobile_cli.rs"
 
+[features]
+default = []
+android-jni = ["dep:jni"]
+
 [dependencies]
 aes-gcm = "0.10"
+jni = { version = "0.21", optional = true }
 base64 = "0.22"
 flate2 = { version = "1.0", default-features = false, features = ["rust_backend"] }
 gap-core = { git = "https://github.com/vnknowledge2014/GraphProtocol.git", rev = "cf8fba4a3fd1e5311958b3b6ab36a3f45e7bcc7f" }

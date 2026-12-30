@@ -63,7 +63,28 @@ with open(path, "wb") as f:
     plistlib.dump(data, f, sort_keys=False)
 PY
 
-# 4. site/release-manifest.json
+# 4. mobile/android/app/build.gradle.kts (versionName + idempotent versionCode bump)
+python3 - "${ROOT_DIR}/mobile/android/app/build.gradle.kts" "${NEW_VER}" <<'PY'
+import re, sys
+path, ver = sys.argv[1], sys.argv[2]
+with open(path, "r", encoding="utf-8") as f:
+    text = f.read()
+m_name = re.search(r'(versionName\s*=\s*")([^"]+)(")', text)
+if not m_name:
+    sys.exit("ERROR: Could not locate versionName in mobile/android/app/build.gradle.kts")
+old_ver = m_name.group(2)
+text = text[:m_name.start()] + f'{m_name.group(1)}{ver}{m_name.group(3)}' + text[m_name.end():]
+if old_ver != ver:
+    m_code = re.search(r'(versionCode\s*=\s*)(\d+)', text)
+    if not m_code:
+        sys.exit("ERROR: Could not locate versionCode in mobile/android/app/build.gradle.kts")
+    new_code = int(m_code.group(2)) + 1
+    text = text[:m_code.start()] + f'{m_code.group(1)}{new_code}' + text[m_code.end():]
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+PY
+
+# 5. site/release-manifest.json
 node -e '
 const fs = require("fs");
 const p = process.argv[1];
@@ -81,10 +102,11 @@ echo "Updated:"
 echo "  - app/package.json"
 echo "  - mobile/core/Cargo.toml"
 echo "  - mobile/ios/OmniBrowserMobile/Info.plist"
+echo "  - mobile/android/app/build.gradle.kts"
 echo "  - site/release-manifest.json"
 echo ""
 echo "Next steps:"
-echo "  git add app/package.json mobile/core/Cargo.toml mobile/ios/OmniBrowserMobile/Info.plist site/release-manifest.json"
+echo "  git add app/package.json mobile/core/Cargo.toml mobile/ios/OmniBrowserMobile/Info.plist mobile/android/app/build.gradle.kts site/release-manifest.json"
 echo "  git commit -m \"chore(release): bump version to ${NEW_TAG}\""
 echo "  git tag -a ${NEW_TAG} -m \"Omni Browser ${NEW_TAG}\""
 echo "  git push origin main && git push origin ${NEW_TAG}"

@@ -46,11 +46,15 @@ __pycache__/
 # Local Cargo vendor/patch overrides
 omni_gap_runtime/.cargo/config.toml
 
-# Mobile build artifacts (rebuilt via mobile/scripts/build_ios_core.sh)
+# Mobile build artifacts (rebuilt via mobile/scripts/build_ios_core.sh & build_android_apk.sh)
 mobile/core/target/
 mobile/ios/Frameworks/*.xcframework
 mobile/ios/build/
 mobile/ios/DerivedData/
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/app/src/main/jniLibs/
+mobile/android/local.properties
 
 # Taste Skill inspection workspace
 .taste-skill/

@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v1.0.0)"
+        description: "Release tag to build and publish (e.g. v1.1.0)"
         required: true
         type: string
-        default: v1.0.0
+        default: v1.1.0
 
 permissions:
   contents: write
@@ -30,7 +30,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - name: Verify tag matches package.json, Cargo.toml & Info.plist
+      - name: Verify tag matches package.json, Cargo.toml, Info.plist & build.gradle.kts
         id: meta
         shell: bash
         run: |
@@ -39,8 +39,9 @@ jobs:
           PKG_VER="$(node -e 'console.log(require("./app/package.json").version)')"
           CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' mobile/core/Cargo.toml | head -n1)"
           IOS_VER="$(python3 -c 'import plistlib; print(plistlib.load(open("mobile/ios/OmniBrowserMobile/Info.plist","rb"))["CFBundleShortVersionString"])')"
-          echo "Tag=${TAG} | package.json=${PKG_VER} | Cargo.toml=${CARGO_VER} | Info.plist=${IOS_VER}"
-          if [[ "${EXPECTED_VER}" != "${PKG_VER}" || "${EXPECTED_VER}" != "${CARGO_VER}" || "${EXPECTED_VER}" != "${IOS_VER}" ]]; then
+          ANDROID_VER="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' mobile/android/app/build.gradle.kts | head -n1)"
+          echo "Tag=${TAG} | package.json=${PKG_VER} | Cargo.toml=${CARGO_VER} | Info.plist=${IOS_VER} | build.gradle.kts=${ANDROID_VER}"
+          if [[ "${EXPECTED_VER}" != "${PKG_VER}" || "${EXPECTED_VER}" != "${CARGO_VER}" || "${EXPECTED_VER}" != "${IOS_VER}" || "${EXPECTED_VER}" != "${ANDROID_VER}" ]]; then
             echo "::error::Version mismatch! Run ./scripts/bump_version.sh ${EXPECTED_VER} before tagging."
             exit 1
           fi
@@ -74,15 +75,152 @@ jobs:
             node --test tests/test_graphprotocol*.js
           fi
 
-  build-linux-core:
-    name: Build Linux Rust CLI (x86_64)
+  build-linux-desktop:
+    name: Build Linux Desktop (.deb, .AppImage, .tar.gz)
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config \
+            libgtk-3-dev libnss3-dev libasound2t64 libgbm1 libxss1 \
+            libfuse2t64 curl ca-certificates || \
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config \
+            libgtk-3-dev libnss3-dev libasound2 libgbm1 libxss1 \
+            libfuse2 curl ca-certificates
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            re_arc_rust_core/target
+            omni_gap_runtime/target
+          key: ${{ runner.os }}-omni-desktop-rust-${{ hashFiles('re_arc_rust_core/Cargo.lock', 'omni_gap_runtime/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-omni-desktop-rust-
+
+      - name: Build Rust desktop core & GAP sidecar
+        run: |
+          cargo build --manifest-path re_arc_rust_core/Cargo.toml --release
+          cargo build --manifest-path omni_gap_runtime/Cargo.toml --release --bin omni-gap-sidecar
+
+      - name: Install app dependencies
+        run: npm --prefix app ci
+
+      - name: Download appimagetool
+        run: |
+          curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+
+      - name: Package Linux Desktop artifacts
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          APPIMAGETOOL_BIN: /tmp/appimagetool
+        run: |
+          node app/scripts/package_desktop.js --platform linux --arch x64 --tag "${TAG}" --out out/dist/release
+          ls -lh out/dist/release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-desktop
+          path: out/dist/release/*
+          if-no-files-found: error
+
+  build-windows-desktop:
+    name: Build Windows Desktop (NSIS Setup .exe & Portable .zip)
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Ensure NSIS is installed and on PATH
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
+              "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            } else {
+              choco install nsis -y --no-progress
+              if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
+                "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              }
+            }
+          }
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            re_arc_rust_core/target
+            omni_gap_runtime/target
+          key: ${{ runner.os }}-omni-desktop-rust-${{ hashFiles('re_arc_rust_core/Cargo.lock', 'omni_gap_runtime/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-omni-desktop-rust-
+
+      - name: Build Rust desktop core & GAP sidecar
+        shell: pwsh
+        run: |
+          cargo build --manifest-path re_arc_rust_core/Cargo.toml --release
+          cargo build --manifest-path omni_gap_runtime/Cargo.toml --release --bin omni-gap-sidecar
+
+      - name: Install app dependencies
+        shell: pwsh
+        run: npm --prefix app ci
+
+      - name: Package Windows Desktop artifacts
+        shell: pwsh
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          node app/scripts/package_desktop.js --platform win32 --arch x64 --tag "$env:TAG" --out out/dist/release
+          Get-ChildItem -Path out/dist/release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows-desktop
+          path: out/dist/release/*
+          if-no-files-found: error
+
+  build-macos-desktop:
+    name: Build macOS Desktop (Intel x86_64 DMG)
+    needs: verify
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -91,26 +229,92 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            mobile/core/target
-          key: ${{ runner.os }}-omni-mobile-verify-${{ hashFiles('mobile/core/Cargo.lock') }}
+            re_arc_rust_core/target
+            omni_gap_runtime/target
+          key: ${{ runner.os }}-x64-omni-desktop-rust-${{ hashFiles('re_arc_rust_core/Cargo.lock', 'omni_gap_runtime/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-omni-mobile-verify-
+            ${{ runner.os }}-x64-omni-desktop-rust-
 
-      - name: Build & Package omni-mobile-cli
+      - name: Build Rust desktop core & GAP sidecar
+        run: |
+          cargo build --manifest-path re_arc_rust_core/Cargo.toml --release
+          cargo build --manifest-path omni_gap_runtime/Cargo.toml --release --bin omni-gap-sidecar
+
+      - name: Install app dependencies
+        run: npm --prefix app ci
+
+      - name: Package macOS Desktop DMG
         env:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          cargo build --manifest-path mobile/core/Cargo.toml --release --bin omni-mobile-cli
-          echo '{"cmd":"strip_tracking","url":"https://example.com/?utm_source=ci"}' | ./mobile/core/target/release/omni-mobile-cli
-          PKG="omni-mobile-cli-${TAG}-x86_64-unknown-linux-gnu"
-          mkdir -p "dist-linux/${PKG}"
-          cp mobile/core/target/release/omni-mobile-cli LICENSE README.md "dist-linux/${PKG}/"
-          tar -C dist-linux -czf "dist-linux/${PKG}.tar.gz" "${PKG}"
+          node app/scripts/package_desktop.js --platform darwin --arch x64 --tag "${TAG}" --out out/dist/release
+          ls -lh out/dist/release
 
       - uses: actions/upload-artifact@v7
         with:
-          name: release-linux-core
-          path: dist-linux/*.tar.gz
+          name: release-macos-desktop
+          path: out/dist/release/*
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK (arm64-v8a, armeabi-v7a, x86_64)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.11.1"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: ${{ runner.os }}-omni-android-rust-${{ hashFiles('mobile/core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-omni-android-rust-
+
+      - name: Install cargo-ndk & verify Android NDK
+        run: |
+          NDK_TMP="$(mktemp -d)"
+          curl -fsSL "https://github.com/bbqsrc/cargo-ndk/releases/download/v4.1.2/cargo-ndk-x86_64-unknown-linux-gnu-v4.1.2.tgz" | tar -xz -C "${NDK_TMP}"
+          NDK_BIN="$(find "${NDK_TMP}" -type f -name cargo-ndk | head -n1)"
+          chmod +x "${NDK_BIN}"
+          sudo cp "${NDK_BIN}" /usr/local/bin/cargo-ndk
+          rm -rf "${NDK_TMP}"
+          cargo ndk --version
+          if [[ -z "${ANDROID_NDK_HOME:-}" && -d "${ANDROID_HOME}/ndk" ]]; then
+            LATEST_NDK="$(ls -1 "${ANDROID_HOME}/ndk" | sort -V | tail -n1)"
+            echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${LATEST_NDK}" >> "${GITHUB_ENV}"
+            echo "Resolved ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/${LATEST_NDK}"
+          fi
+
+      - name: Build Android APK
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          chmod +x mobile/scripts/build_android_apk.sh
+          ./mobile/scripts/build_android_apk.sh "${TAG}" out/dist/release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          path: out/dist/release/*.apk
           if-no-files-found: error
 
   build-ios:
@@ -153,7 +357,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [verify, build-linux-core, build-ios]
+    needs: [verify, build-linux-desktop, build-windows-desktop, build-macos-desktop, build-android, build-ios]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -162,13 +366,14 @@ jobs:
           pattern: release-*
           merge-multiple: true
 
-      - name: Generate CI Checksums & Upload (idempotent)
+      - name: Generate Unified Checksums & Upload (idempotent)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          (cd release-assets && sha256sum * > "SHA256SUMS-ci-${TAG}.txt")
+          (cd release-assets && sha256sum * > "SHA256SUMS.txt")
           ls -lh release-assets
+          cat release-assets/SHA256SUMS.txt
           if ! gh release view "${TAG}" >/dev/null 2>&1; then
             gh release create "${TAG}" --title "Omni Browser ${TAG}" --generate-notes
           fi

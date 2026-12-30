@@ -3,7 +3,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use serde_json::{Value, json};
 
-use crate::adblock::{compile_wk_content_rule_list, cosmetic_css_for_host, strip_tracking_params};
+use crate::adblock::{
+    compile_wk_content_rule_list, cosmetic_css_for_host, should_block_request,
+    strip_tracking_params,
+};
 use crate::e2ee_sync::{
     ShardEnvelope, decrypt_shard_envelope, encrypt_shard_envelope, merge_workspace_lww,
     sign_manifest_bytes, verify_manifest_bytes,
@@ -204,6 +207,27 @@ pub extern "C" fn omni_mobile_strip_tracking(raw_url: *const c_char) -> *mut c_c
         to_c_string_ptr(strip_tracking_params(&url_str))
     })
     .unwrap_or_else(|_| to_c_string_ptr(json!({ "ok": false, "error": "panic in strip_tracking" })))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn omni_mobile_adblock_should_block(request_json: *const c_char) -> *mut c_char {
+    catch_unwind(|| {
+        let req = match parse_req(request_json) {
+            Ok(v) => v,
+            Err(e) => return to_c_string_ptr(e),
+        };
+        let url = req.get("url").and_then(Value::as_str).unwrap_or("");
+        let page_host = req.get("pageHost").and_then(Value::as_str).unwrap_or("");
+        let user_rules = req.get("userRules").and_then(Value::as_str).unwrap_or("");
+        let enabled_builtin = req
+            .get("enabledBuiltin")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        to_c_string_ptr(should_block_request(url, page_host, user_rules, enabled_builtin))
+    })
+    .unwrap_or_else(|_| {
+        to_c_string_ptr(json!({ "ok": false, "error": "panic in adblock_should_block" }))
+    })
 }
 
 #[unsafe(no_mangle)]

@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
-  <title>Omni Browser: Spatial Workspace Browser on Native brave-core</title>
-  <meta name="description" content="Spatial workspace browser on native brave-core with Rust Shields, GraphProtocol (GAP v2.2.0), Zero-Knowledge E2EE Cloud Sync, Omni AI, and native iOS Mobile.">
-  <meta property="og:title" content="Omni Browser v1.0.0: Spatial Workspace Browser">
-  <meta property="og:description" content="Native brave-core desktop + SwiftUI iOS mobile sharing Rust E2EE sync, AdGuard rules, and GraphProtocol v2.2.0 LAN PQC.">
+  <title>Omni Browser: Cross-Platform Spatial Workspace Browser</title>
+  <meta name="description" content="Spatial workspace browser for macOS, Linux, NixOS, Windows, iOS, and Android with Rust Shields, GraphProtocol (GAP v2.2.0), Zero-Knowledge E2EE Cloud Sync, and Omni AI.">
+  <meta property="og:title" content="Omni Browser v1.1.0: Cross-Platform Spatial Workspace Browser">
+  <meta property="og:description" content="macOS, Linux/NixOS, Windows, iOS SwiftUI, and Android Compose sharing Rust E2EE sync, AdGuard rules, and GraphProtocol v2.2.0 LAN PQC.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://vnknowledge2014.github.io/omni-browser/">
   <meta property="og:image" content="https://vnknowledge2014.github.io/omni-browser/images/split-stage-strip.jpg">
@@ -29,9 +29,9 @@
           <h1 class="hero-wordmark">Omni Browser</h1>
           <button type="button" class="lang-btn" id="lang-toggle" aria-label="VI: Switch to Vietnamese">VI</button>
         </div>
-        <p class="hero-statement" data-i18n="hero.statement">Spatial workspace browsing on brave-core, Rust Shields, and native iOS.</p>
+        <p class="hero-statement" data-i18n="hero.statement">Spatial browsing on macOS, Linux, Windows, iOS, and Android.</p>
         <div class="hero-cta-row">
-          <a class="btn btn-accent" href="#download" data-i18n="hero.cta">Download v1.0.0</a>
+          <a class="btn btn-accent" href="#download" data-i18n="hero.cta">Download v1.1.0</a>
         </div>
       </div>
       <nav class="hero-nav" aria-label="Primary">
@@ -88,8 +88,8 @@
       <!-- Column 3 (under panel on desktop) -->
       <div class="sheet-col col-3">
         <figure class="sheet-frame">
-          <img src="./images/mobile-ios-home.jpg" alt="Omni Browser iOS home" width="600" height="1065">
-          <figcaption class="strip strip-paper" data-i18n="strip.ios">iOS SwiftUI v1</figcaption>
+          <img src="./images/mobile-ios-home.jpg" alt="Omni Browser mobile start screen" width="600" height="1065">
+          <figcaption class="strip strip-paper" data-i18n="strip.mobile">iOS &amp; Android</figcaption>
         </figure>
         <figure class="sheet-frame">
           <img src="./images/split-stage-strip.jpg" alt="Multi-pane workspace view" width="1000" height="625">
@@ -105,7 +105,7 @@
       <div class="sheet-col col-4">
         <figure class="sheet-frame">
           <img src="./images/mobile-ios-home.jpg" alt="Omni Browser Mobile iOS SwiftUI start screen" width="600" height="1065">
-          <figcaption class="strip strip-brass" data-i18n="strip.ios">iOS SwiftUI v1</figcaption>
+          <figcaption class="strip strip-brass" data-i18n="strip.mobile">iOS &amp; Android</figcaption>
         </figure>
         <figure class="sheet-frame">
           <img src="./images/privacy-tor-engine.jpg" alt="Privacy engine controls" width="1000" height="625">
@@ -136,7 +136,7 @@
       <!-- Column 6 -->
       <div class="sheet-col col-6">
         <figure class="sheet-frame">
-          <img src="./images/mobile-ios-home.jpg" alt="Omni Browser iOS bottom omnibox and adblock chips" width="600" height="1065">
+          <img src="./images/mobile-ios-home.jpg" alt="Omni Browser mobile bottom omnibox and adblock chips" width="600" height="1065">
           <figcaption class="strip strip-dark" data-i18n="strip.e2ee">E2EE Sync</figcaption>
         </figure>
         <figure class="sheet-frame">
@@ -189,12 +189,12 @@
           </button>
 
           <button type="button" class="board-row" aria-expanded="false" data-row="4" data-reveal>
-            <span class="board-name" data-i18n="board.r4.name">iOS Mobile Native</span>
-            <span class="board-fact">48 WK rules</span>
-            <span class="board-fact">2.0 MB IPA</span>
+            <span class="board-name" data-i18n="board.r4.name">iOS &amp; Android Native</span>
             <span class="board-fact">SwiftUI</span>
-            <span class="board-status status-ok">ARM64</span>
-            <span class="board-detail" data-i18n="board.r4.detail">One-hand bottom omnibox, tab swipe, Reader Mode, and private Burn built on WKWebView. Shared Rust XCFramework runs E2EE sync, AdGuard, and LAN PQC.</span>
+            <span class="board-fact">Compose</span>
+            <span class="board-fact">Shared Rust</span>
+            <span class="board-status status-ok">MOBILE</span>
+            <span class="board-detail" data-i18n="board.r4.detail">One-hand bottom omnibox, tab swipe, Reader Mode, and private Burn on both iOS WKWebView and Android WebView. Both share omni_mobile_core for E2EE, AdGuard, and LAN PQC.</span>
           </button>
 
           <button type="button" class="board-row" aria-expanded="false" data-row="5" data-reveal>
@@ -212,7 +212,7 @@
             <span class="board-fact">1-tap Burn</span>
             <span class="board-fact">SOCKS5</span>
             <span class="board-status status-ok" data-i18n="status.isolated">ISOLATED</span>
-            <span class="board-detail" data-i18n="board.r6.detail">Desktop uses isolated Tor Expert Bundle circuits with fail-closed proxy checks. iOS Private tabs use non-persistent data stores wiped on Burn.</span>
+            <span class="board-detail" data-i18n="board.r6.detail">Desktop uses isolated Tor Expert Bundle circuits with fail-closed proxy checks. Mobile Private tabs use non-persistent data stores wiped on Burn.</span>
           </button>
 
           <button type="button" class="board-row" aria-expanded="false" data-row="7" data-reveal>
@@ -261,7 +261,7 @@
           </div>
           <div class="tile-caption">
             <h3 class="tile-title" data-i18n="feat.shields.title">AdGuard rules</h3>
-            <p class="tile-desc" data-i18n="feat.shields.desc">Compiles native WKContentRuleList and network filters.</p>
+            <p class="tile-desc" data-i18n="feat.shields.desc">Compiles native WKContentRuleList and JNI filters.</p>
           </div>
         </div>
 
@@ -337,7 +337,7 @@
             <div class="stage-block block-surface-dark">
               <span class="stage-time">ML-DSA-65</span>
             </div>
-            <p class="stage-copy" data-i18n="arch.s4">Fourth, pair iPhone over LAN with QR PQC.</p>
+            <p class="stage-copy" data-i18n="arch.s4">Fourth, pair iOS or Android over LAN with QR PQC.</p>
           </div>
         </div>
 
@@ -345,7 +345,7 @@
           <div class="svg-scroll">
             <svg class="arch-svg" viewBox="0 0 960 256" role="img" aria-labelledby="arch-svg-title arch-svg-desc">
               <title id="arch-svg-title">Omni Browser Desktop to Mobile Architecture</title>
-              <desc id="arch-svg-desc">Desktop brave-core connects to omni_gap_runtime over Unix Domain Socket, syncs encrypted shards to a private GitHub repository, and pairs over lan+pqc QR with the native iOS SwiftUI app running omni_mobile_core.</desc>
+              <desc id="arch-svg-desc">Desktop brave-core and Electron shells connect to omni_gap_runtime over Unix Domain Socket, sync encrypted shards to a private GitHub repository, and pair over lan+pqc QR with iOS SwiftUI and Android Compose apps running omni_mobile_core.</desc>
               <rect x="0" y="0" width="960" height="256" rx="6" fill="#242320"/>
 
               <!-- Arrows (orthogonal r=8 elbows, strictly before label masks and nodes) -->
@@ -376,9 +376,9 @@
 
               <!-- 5 Nodes on 4px grid -->
               <rect x="24" y="48" width="184" height="96" rx="6" fill="#181715"/>
-              <text x="40" y="84" fill="#e8e8e3" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">brave-core</text>
-              <text x="40" y="108" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">Desktop + Shields</text>
-              <text x="40" y="128" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">120Hz Metal</text>
+              <text x="40" y="84" fill="#e8e8e3" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">Desktop Core</text>
+              <text x="40" y="108" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">macOS · Linux · Win</text>
+              <text x="40" y="128" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">Rust Shields + Metal</text>
 
               <rect x="252" y="48" width="180" height="96" rx="6" fill="#bfb21a"/>
               <text x="268" y="84" fill="#181715" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">GAP v2.2.0</text>
@@ -394,12 +394,12 @@
               <text x="540" y="210" fill="#b8b7b0" font-size="13" font-family="Albert Sans, sans-serif">ML-DSA-65 + Ed25519</text>
 
               <rect x="772" y="72" width="164" height="96" rx="6" fill="#e8e8e3"/>
-              <text x="788" y="108" fill="#181715" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">iOS SwiftUI</text>
-              <text x="788" y="132" fill="#52514b" font-size="13" font-family="Albert Sans, sans-serif">WKWebView</text>
+              <text x="788" y="108" fill="#181715" font-size="17" font-weight="600" font-family="Albert Sans, sans-serif">iOS &amp; Android</text>
+              <text x="788" y="132" fill="#52514b" font-size="13" font-family="Albert Sans, sans-serif">SwiftUI · Compose</text>
               <text x="788" y="152" fill="#52514b" font-size="13" font-family="Albert Sans, sans-serif">omni_mobile_core</text>
             </svg>
           </div>
-          <figcaption class="arch-caption" data-i18n="arch.caption">Figure 1. Shared Rust engines link desktop brave-core and native iOS through local UDS IPC, encrypted Git shards, and hybrid PQC pairing.</figcaption>
+          <figcaption class="arch-caption" data-i18n="arch.caption">Figure 1. Shared Rust engines link macOS, Linux, Windows, iOS, and Android through local IPC, encrypted Git shards, and hybrid PQC pairing.</figcaption>
         </figure>
       </div>
     </section>
@@ -426,7 +426,7 @@
           <span class="stack-mark">ML-DSA-65 PQC</span>
         </div>
         <div class="stack-tile tile-surface" data-reveal>
-          <span class="stack-mark">SwiftUI + WKWebView</span>
+          <span class="stack-mark">SwiftUI + Compose</span>
         </div>
       </div>
     </section>
@@ -440,12 +440,12 @@
         <div class="faq-list">
           <details class="faq-tile" name="omni-faq" open data-reveal>
             <summary><span data-i18n="faq.q1">Why does macOS ask about Gatekeeper on first launch?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a1">The v1.0.0 DMG is ad-hoc signed without an Apple Developer ID certificate. Drag the app to Applications and run <code>xattr -cr "/Applications/Omni Browser.app"</code> once to open it.</p>
+            <p class="faq-answer" data-i18n="faq.a1">The v1.1.0 DMG is ad-hoc signed without an Apple Developer ID certificate. Drag the app to Applications and run <code>xattr -cr "/Applications/Omni Browser.app"</code> once to open it.</p>
           </details>
 
           <details class="faq-tile" name="omni-faq" data-reveal>
-            <summary><span data-i18n="faq.q2">How do I install Omni Browser on my iPhone?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a2">Option one: unzip <code>OmniMobileCore-v1.0.0.xcframework.zip</code> into <code>mobile/ios/Frameworks/</code> and run in Xcode with a free Apple ID. Option two: sideload the unsigned <code>arm64</code> IPA via AltStore, SideStore, or Sideloadly.</p>
+            <summary><span data-i18n="faq.q2">How do I install Omni Browser on iPhone or Android?</span><span class="faq-plus" aria-hidden="true"></span></summary>
+            <p class="faq-answer" data-i18n="faq.a2">On iPhone: sideload the unsigned <code>arm64</code> IPA via AltStore/SideStore, or unzip the XCFramework into Xcode. On Android 8.0+: install <code>OmniBrowserMobile-v1.1.0-android.apk</code> with native Rust JNI libraries bundled for arm64-v8a, armeabi-v7a, and x86_64.</p>
           </details>
 
           <details class="faq-tile" name="omni-faq" data-reveal>
@@ -459,8 +459,8 @@
           </details>
 
           <details class="faq-tile" name="omni-faq" data-reveal>
-            <summary><span data-i18n="faq.q5">Are Linux and Windows builds planned?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a5">Desktop scripts already support macOS, Linux, and Windows packaging. The CI workflow builds Linux Rust CLI binaries now, while Android Phase 2 shares the same <code>omni_mobile_core</code> crate.</p>
+            <summary><span data-i18n="faq.q5">How do I install on Linux, NixOS, or Windows?</span><span class="faq-plus" aria-hidden="true"></span></summary>
+            <p class="faq-answer" data-i18n="faq.a5">On Debian/Ubuntu install the <code>.deb</code>, or run the portable <code>.AppImage</code> / <code>.tar.gz</code>. On NixOS run <code>nix run github:vnknowledge2014/omni-browser</code>. On Windows run the NSIS <code>-setup.exe</code> or unpack the portable <code>.zip</code>.</p>
           </details>
 
           <details class="faq-tile" name="omni-faq" data-reveal>
@@ -470,13 +470,13 @@
 
           <details class="faq-tile" name="omni-faq" data-reveal>
             <summary><span data-i18n="faq.q7">What license covers Omni Browser?</span><span class="faq-plus" aria-hidden="true"></span></summary>
-            <p class="faq-answer" data-i18n="faq.a7">Omni Browser is open source under the Apache License 2.0. Inspect the full codebase, Rust cores, SwiftUI client, and CI workflows on GitHub.</p>
+            <p class="faq-answer" data-i18n="faq.a7">Omni Browser is open source under the Apache License 2.0. Inspect the full codebase, Rust cores, SwiftUI and Compose clients, and CI workflows on GitHub.</p>
           </details>
         </div>
       </div>
     </section>
 
-    <!-- SECTION 6: CTA: The action tile (downloads + accessible platform tabs) -->
+    <!-- SECTION 6: CTA: The action tile (6-platform accessible tabs) -->
     <section class="section section-light cta-section" id="download" aria-labelledby="download-heading">
       <div class="cta-row">
         <div class="cta-flank cta-flank-photo" aria-hidden="true">
@@ -486,15 +486,17 @@
         <div class="cta-center tile-brass" data-reveal>
           <div class="cta-head-line">
             <h2 id="download-heading" class="cta-heading" data-i18n="dl.heading">Install Omni Browser</h2>
-            <span class="dl-version" id="release-version">v1.0.0</span>
+            <span class="dl-version" id="release-version">v1.1.0</span>
           </div>
           <p class="cta-sub" data-i18n="dl.sub">Download verified binaries directly from GitHub Releases and check SHA-256 sums.</p>
 
           <div class="dl-tabs">
             <div class="dl-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Download platforms">
-              <button type="button" class="dl-tab" role="tab" id="tab-macos" aria-selected="true" focusgroupstart data-panel="panel-macos">macOS DMG</button>
-              <button type="button" class="dl-tab" role="tab" id="tab-xcfwk" aria-selected="false" data-panel="panel-xcfwk">iOS XCFramework</button>
-              <button type="button" class="dl-tab" role="tab" id="tab-ipa" aria-selected="false" data-panel="panel-ipa">iOS Sideload IPA</button>
+              <button type="button" class="dl-tab" role="tab" id="tab-macos" aria-selected="true" focusgroupstart data-panel="panel-macos">macOS</button>
+              <button type="button" class="dl-tab" role="tab" id="tab-linux" aria-selected="false" data-panel="panel-linux">Linux / NixOS</button>
+              <button type="button" class="dl-tab" role="tab" id="tab-windows" aria-selected="false" data-panel="panel-windows">Windows</button>
+              <button type="button" class="dl-tab" role="tab" id="tab-ios" aria-selected="false" data-panel="panel-ios">iOS</button>
+              <button type="button" class="dl-tab" role="tab" id="tab-android" aria-selected="false" data-panel="panel-android">Android</button>
               <button type="button" class="dl-tab" role="tab" id="tab-sha" aria-selected="false" data-panel="panel-sha">SHA-256</button>
             </div>
 
@@ -502,42 +504,74 @@
               <div role="tabpanel" id="panel-macos" aria-labelledby="tab-macos" tabindex="0">
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
-                    <span id="meta-macos-name">Omni-Browser-v1.0.0-macOS-x86_64.dmg</span>
-                    <span class="tabular" id="meta-macos-size">623 MB</span>
+                    <span id="meta-macos-name">Omni-Browser-v1.1.0-macOS-x86_64.dmg</span>
+                    <span class="tabular" id="meta-macos-size">Intel x86_64</span>
                   </div>
                   <div class="dl-actions">
-                    <a class="btn btn-dark" id="link-macos" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/Omni-Browser-v1.0.0-macOS-x86_64.dmg" data-i18n="dl.btn.macos">Download DMG</a>
+                    <a class="btn btn-dark" id="link-macos" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-macOS-x86_64.dmg" data-i18n="dl.btn.macos">Download DMG</a>
                     <button type="button" class="btn btn-paper copy-btn" data-copy='xattr -cr "/Applications/Omni Browser.app"' data-i18n="dl.copy">Copy fix command</button>
                   </div>
                   <pre role="region" aria-label="macOS quarantine removal command" tabindex="0"><code>xattr -cr "/Applications/Omni Browser.app"</code></pre>
                 </div>
               </div>
 
-              <div role="tabpanel" id="panel-xcfwk" aria-labelledby="tab-xcfwk" hidden="until-found">
+              <div role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" hidden="until-found">
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
-                    <span id="meta-xcfwk-name">OmniMobileCore-v1.0.0.xcframework.zip</span>
-                    <span class="tabular" id="meta-xcfwk-size">50.3 MB</span>
+                    <span id="meta-linux-name">omni-browser_1.1.0_amd64.deb · .AppImage · .tar.gz</span>
+                    <span class="tabular" id="meta-linux-size">Linux x86_64</span>
                   </div>
                   <div class="dl-actions">
-                    <a class="btn btn-dark" id="link-xcfwk" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/OmniMobileCore-v1.0.0.xcframework.zip" data-i18n="dl.btn.xcfwk">Download XCFramework</a>
-                    <button type="button" class="btn btn-paper copy-btn" data-copy="unzip OmniMobileCore-v1.0.0.xcframework.zip -d mobile/ios/Frameworks/" data-i18n="dl.copy.unzip">Copy unzip command</button>
+                    <a class="btn btn-dark" id="link-linux-deb" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/omni-browser_1.1.0_amd64.deb" data-i18n="dl.btn.deb">Download .deb</a>
+                    <a class="btn btn-paper" id="link-linux-appimage" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-x86_64.AppImage" data-i18n="dl.btn.appimage">Download AppImage</a>
+                    <a class="btn btn-paper" id="link-linux-tar" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-linux-x86_64.tar.gz" data-i18n="dl.btn.tar">.tar.gz</a>
+                    <button type="button" class="btn btn-paper copy-btn" data-copy="nix run github:vnknowledge2014/omni-browser" data-i18n="dl.copy.nix">Copy Nix command</button>
                   </div>
-                  <pre role="region" aria-label="Unzip XCFramework command" tabindex="0"><code id="code-xcfwk">unzip OmniMobileCore-v1.0.0.xcframework.zip -d mobile/ios/Frameworks/</code></pre>
+                  <pre role="region" aria-label="NixOS flake run command" tabindex="0"><code>nix run github:vnknowledge2014/omni-browser</code></pre>
                 </div>
               </div>
 
-              <div role="tabpanel" id="panel-ipa" aria-labelledby="tab-ipa" hidden="until-found">
+              <div role="tabpanel" id="panel-windows" aria-labelledby="tab-windows" hidden="until-found">
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
-                    <span id="meta-ipa-name">OmniBrowserMobile-v1.0.0-ios-unsigned.ipa</span>
-                    <span class="tabular" id="meta-ipa-size">2.0 MB</span>
+                    <span id="meta-win-name">Omni-Browser-v1.1.0-win-x64-setup.exe</span>
+                    <span class="tabular" id="meta-win-size">Windows x64</span>
                   </div>
                   <div class="dl-actions">
-                    <a class="btn btn-dark" id="link-ipa" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/OmniBrowserMobile-v1.0.0-ios-unsigned.ipa" data-i18n="dl.btn.ipa">Download unsigned IPA</a>
-                    <a class="btn btn-paper" href="https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.0.0" id="link-release-page" data-i18n="dl.btn.notes">Release notes</a>
+                    <a class="btn btn-dark" id="link-win-setup" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-win-x64-setup.exe" data-i18n="dl.btn.winsetup">Download Setup .exe</a>
+                    <a class="btn btn-paper" id="link-win-zip" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/Omni-Browser-v1.1.0-win-x64-portable.zip" data-i18n="dl.btn.winzip">Portable .zip</a>
                   </div>
+                  <p class="dl-note" data-i18n="dl.win.note">Per-user NSIS installer requires no admin privileges and includes an uninstaller. Portable zip extracts and runs directly.</p>
+                </div>
+              </div>
+
+              <div role="tabpanel" id="panel-ios" aria-labelledby="tab-ios" hidden="until-found">
+                <div class="dl-panel-inner">
+                  <div class="dl-meta">
+                    <span id="meta-ipa-name">OmniBrowserMobile-v1.1.0-ios-unsigned.ipa</span>
+                    <span class="tabular" id="meta-ipa-size">arm64</span>
+                  </div>
+                  <div class="dl-actions">
+                    <a class="btn btn-dark" id="link-ipa" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-ios-unsigned.ipa" data-i18n="dl.btn.ipa">Download unsigned IPA</a>
+                    <a class="btn btn-paper" id="link-xcfwk" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniMobileCore-v1.1.0.xcframework.zip" data-i18n="dl.btn.xcfwk">Download XCFramework</a>
+                    <button type="button" class="btn btn-paper copy-btn" id="copy-xcfwk" data-copy="unzip OmniMobileCore-v1.1.0.xcframework.zip -d mobile/ios/Frameworks/" data-i18n="dl.copy.unzip">Copy unzip command</button>
+                  </div>
+                  <pre role="region" aria-label="Unzip XCFramework command" tabindex="0"><code id="code-xcfwk">unzip OmniMobileCore-v1.1.0.xcframework.zip -d mobile/ios/Frameworks/</code></pre>
                   <p class="dl-note" data-i18n="dl.ipa.note">Install arm64 unsigned IPA using AltStore, SideStore, Sideloadly, or TrollStore.</p>
+                </div>
+              </div>
+
+              <div role="tabpanel" id="panel-android" aria-labelledby="tab-android" hidden="until-found">
+                <div class="dl-panel-inner">
+                  <div class="dl-meta">
+                    <span id="meta-apk-name">OmniBrowserMobile-v1.1.0-android.apk</span>
+                    <span class="tabular" id="meta-apk-size">Universal APK</span>
+                  </div>
+                  <div class="dl-actions">
+                    <a class="btn btn-dark" id="link-apk" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/OmniBrowserMobile-v1.1.0-android.apk" data-i18n="dl.btn.apk">Download Android APK</a>
+                    <a class="btn btn-paper" href="https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.1.0" id="link-release-page" data-i18n="dl.btn.notes">Release notes</a>
+                  </div>
+                  <p class="dl-note" data-i18n="dl.apk.note">Android 8.0+ (API 26) universal APK with native Rust JNI libraries for arm64-v8a, armeabi-v7a, and x86_64.</p>
                 </div>
               </div>
 
@@ -545,10 +579,10 @@
                 <div class="dl-panel-inner">
                   <div class="dl-meta">
                     <span>SHA256SUMS.txt</span>
-                    <span class="tabular" id="meta-sha-size">315 B</span>
+                    <span class="tabular" id="meta-sha-size">All platforms</span>
                   </div>
                   <div class="dl-actions">
-                    <a class="btn btn-dark" id="link-sha" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/SHA256SUMS.txt" data-i18n="dl.btn.sha">Download checksums</a>
+                    <a class="btn btn-dark" id="link-sha" href="https://github.com/vnknowledge2014/omni-browser/releases/download/v1.1.0/SHA256SUMS.txt" data-i18n="dl.btn.sha">Download checksums</a>
                     <button type="button" class="btn btn-paper copy-btn" data-copy="shasum -a 256 -c SHA256SUMS.txt" data-i18n="dl.copy.verify">Copy verify command</button>
                   </div>
                   <pre role="region" aria-label="SHA-256 verification command" tabindex="0"><code>shasum -a 256 -c SHA256SUMS.txt</code></pre>
@@ -590,7 +624,7 @@
           <div>
             <p class="footer-col-title" data-i18n="ft.releases">Releases</p>
             <ul>
-              <li><a href="https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.0.0">v1.0.0 Release</a></li>
+              <li><a href="https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.1.0">v1.1.0 Release</a></li>
               <li><a href="https://github.com/vnknowledge2014/omni-browser/releases">All Releases</a></li>
               <li><a href="./release-manifest.json">Manifest JSON</a></li>
             </ul>
@@ -598,16 +632,16 @@
           <div>
             <p class="footer-col-title" data-i18n="ft.desktop">Desktop</p>
             <ul>
-              <li><a href="#board">Spatial Split Grid</a></li>
-              <li><a href="#board">Rust Omni Shields</a></li>
+              <li><a href="#download">macOS &amp; Windows</a></li>
+              <li><a href="#download">Linux / NixOS</a></li>
               <li><a href="#board">Tor &amp; Private Mode</a></li>
             </ul>
           </div>
           <div>
-            <p class="footer-col-title" data-i18n="ft.mobile">Mobile iOS</p>
+            <p class="footer-col-title" data-i18n="ft.mobile">Mobile</p>
             <ul>
-              <li><a href="#download">XCFramework</a></li>
-              <li><a href="#download">Unsigned IPA</a></li>
+              <li><a href="#download">Android APK</a></li>
+              <li><a href="#download">iOS IPA &amp; XCFramework</a></li>
               <li><a href="https://github.com/vnknowledge2014/omni-browser/tree/main/mobile">Source Code</a></li>
             </ul>
           </div>

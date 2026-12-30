@@ -16,8 +16,8 @@
   const I18N = {
     vi: {
       skip: 'Chuyển tới nội dung chính',
-      'hero.statement': 'Trình duyệt không gian trên brave-core, Rust Shields và iOS native.',
-      'hero.cta': 'Tải v1.0.0',
+      'hero.statement': 'Trình duyệt không gian trên macOS, Linux, Windows, iOS và Android.',
+      'hero.cta': 'Tải v1.1.0',
       'nav.board': 'Bảng',
       'nav.features': 'Tính năng',
       'nav.arch': 'Kiến trúc',
@@ -28,7 +28,7 @@
       'strip.ai': 'Ngữ cảnh Omni AI',
       'strip.gap': 'GAP v2.2.0',
       'strip.metal': '120Hz Metal',
-      'strip.ios': 'iOS SwiftUI v1',
+      'strip.mobile': 'iOS & Android',
       'strip.spot': 'Bọc dữ liệu web',
       'strip.grid': 'Lưới không trần',
       'strip.e2ee': 'Đồng bộ E2EE',
@@ -45,11 +45,11 @@
       'board.r2.detail': 'Socket Unix nội bộ mở API có kiểu cho agent bên ngoài. Ảnh chụp trả về ArtifactRef (BLAKE3 + TTL) thay vì nhúng base64.',
       'board.r3.name': 'Đồng bộ E2EE Cloud',
       'board.r3.detail': 'Spaces, favorites, tab ghim, luật AdGuard và vault đồng bộ qua GitHub repo private. Node và Rust khớp HMAC byte-for-byte.',
-      'board.r4.name': 'iOS Mobile Native',
-      'board.r4.detail': 'Thanh địa chỉ dưới cùng thao tác 1 tay, vuốt đổi tab, Reader Mode và đốt Private trên WKWebView. Core Rust lo E2EE, AdGuard và LAN PQC.',
+      'board.r4.name': 'iOS & Android Native',
+      'board.r4.detail': 'Thanh địa chỉ dưới cùng thao tác 1 tay, vuốt đổi tab, Reader Mode và đốt Private trên cả iOS WKWebView và Android WebView. Cùng dùng omni_mobile_core cho E2EE, AdGuard và LAN PQC.',
       'board.r5.detail': 'Nội dung trang web luôn bọc thẻ untrusted trong Rust trước khi gửi model. Chọn Desktop PQC, Ollama LAN hoặc khoá HTTPS BYOK.',
       'board.r6.name': 'Chế độ Private & Tor',
-      'board.r6.detail': 'Bản Desktop chạy Tor Expert Bundle cách ly, fail-closed. Bản iOS Private dùng WKWebsiteDataStore.nonPersistent() xoá sạch khi Burn.',
+      'board.r6.detail': 'Bản Desktop chạy Tor Expert Bundle cách ly, fail-closed. Bản di động Private dùng kho dữ liệu tạm xoá sạch khi Burn.',
       'board.r7.name': 'Bộ điều tiết RAM',
       'board.r7.detail': 'Tab ở không gian nền chuyển dần sang ngủ nhẹ 1Hz và nén snapshot. Theo dõi bộ nhớ kernel giữ máy cấu hình thấp mượt mà.',
       'feat.heading': 'Thiết kế cho tập trung',
@@ -62,7 +62,7 @@
       'feat.shields.on': 'BẬT',
       'feat.shields.off': 'TẮT',
       'feat.shields.title': 'Luật AdGuard',
-      'feat.shields.desc': 'Biên dịch WKContentRuleList native và lọc mạng.',
+      'feat.shields.desc': 'Biên dịch WKContentRuleList và bộ lọc JNI native.',
       'feat.keys.title': 'Thanh lệnh nhanh',
       'feat.keys.desc': 'Mở URL, đổi space hoặc chuyển sang trình duyệt mặc định.',
       'feat.gap.desc': 'A2A lite + ảnh ArtifactRef mã hoá BLAKE3.',
@@ -77,29 +77,38 @@
       'arch.s1': 'Một, khởi động vỏ native và trang đầu cục bộ.',
       'arch.s2': 'Hai, chặn tracker trực tiếp trong Rust Shields.',
       'arch.s3': 'Ba, gộp mảnh mã hoá theo quy tắc LWW.',
-      'arch.s4': 'Bốn, ghép iPhone qua QR LAN hậu lượng tử.',
-      'arch.caption': 'Hình 1. Lõi Rust dùng chung nối desktop brave-core với iOS native qua UDS IPC, mảnh Git mã hoá và ghép nối PQC.',
+      'arch.s4': 'Bốn, ghép iOS hoặc Android qua QR LAN hậu lượng tử.',
+      'arch.caption': 'Hình 1. Lõi Rust dùng chung nối macOS, Linux, Windows với iOS và Android qua IPC nội bộ, mảnh Git mã hoá và ghép nối PQC.',
       'stack.heading': 'Nền tảng đã kiểm chứng',
       'faq.heading': 'Câu hỏi thường gặp',
       'faq.q1': 'Vì sao macOS hiện cảnh báo Gatekeeper lần đầu mở?',
-      'faq.a1': 'Bản DMG v1.0.0 được ký ad-hoc chưa có chứng chỉ Apple Developer ID. Kéo app vào Applications rồi chạy <code>xattr -cr "/Applications/Omni Browser.app"</code> một lần.',
-      'faq.q2': 'Làm sao cài Omni Browser lên iPhone?',
-      'faq.a2': 'Cách 1: giải nén <code>OmniMobileCore-v1.0.0.xcframework.zip</code> vào <code>mobile/ios/Frameworks/</code> rồi chạy bằng Xcode với Apple ID miễn phí. Cách 2: sideload file IPA <code>arm64</code> chưa ký qua AltStore, SideStore hoặc Sideloadly.',
+      'faq.a1': 'Bản DMG v1.1.0 được ký ad-hoc chưa có chứng chỉ Apple Developer ID. Kéo app vào Applications rồi chạy <code>xattr -cr "/Applications/Omni Browser.app"</code> một lần.',
+      'faq.q2': 'Làm sao cài Omni Browser lên iPhone hoặc Android?',
+      'faq.a2': 'Trên iPhone: sideload file IPA <code>arm64</code> chưa ký qua AltStore/SideStore, hoặc giải nén XCFramework vào Xcode. Trên Android 8.0+: cài <code>OmniBrowserMobile-v1.1.0-android.apk</code> kèm sẵn thư viện Rust JNI (arm64-v8a, armeabi-v7a, x86_64).',
       'faq.q3': 'Đồng bộ E2EE có lộ dữ liệu lên GitHub không?',
       'faq.a3': 'Không. Khoá sinh cục bộ bằng Scrypt (<code>N=65536</code>) và HKDF-SHA256. Mỗi shard mã hoá AES-256-GCM trước khi gửi và chỉ chấp nhận repo private.',
-      'faq.q4': 'AI trên iPhone kết nối máy Mac / NixOS thế nào?',
+      'faq.q4': 'AI trên di động kết nối máy Mac / NixOS thế nào?',
       'faq.a4': 'Quét mã QR GAP v2.2.0 từ Desktop để tạo liên kết tin cậy lai ML-DSA-65 + Ed25519. Hoặc chuyển thẳng sang Ollama LAN và khoá HTTPS BYOK trong Cài đặt.',
-      'faq.q5': 'Có hỗ trợ Linux và Windows không?',
-      'faq.a5': 'Script desktop hỗ trợ macOS, Linux và Windows. CI hiện tự build CLI Rust cho Linux; bản Android Phase 2 dùng chung nhân <code>omni_mobile_core</code>.',
+      'faq.q5': 'Làm sao cài trên Linux, NixOS hoặc Windows?',
+      'faq.a5': 'Trên Debian/Ubuntu cài file <code>.deb</code>, hoặc chạy bản di động <code>.AppImage</code> / <code>.tar.gz</code>. Trên NixOS chạy <code>nix run github:vnknowledge2014/omni-browser</code>. Trên Windows dùng bộ cài NSIS <code>-setup.exe</code> hoặc giải nén bản <code>.zip</code>.',
       'faq.q6': 'Nút Burn Private làm gì?',
       'faq.a6': 'Đóng tức thì mọi tab Private và xoá sạch kho dữ liệu tạm không lưu đĩa. Bộ lọc AdGuard vẫn hoạt động trong chế độ Private và Tor.',
       'faq.q7': 'Omni Browser dùng giấy phép nào?',
-      'faq.a7': 'Mã nguồn mở theo Apache License 2.0. Xem toàn bộ mã nguồn, lõi Rust, app SwiftUI và CI workflows trên GitHub.',
+      'faq.a7': 'Mã nguồn mở theo Apache License 2.0. Xem toàn bộ mã nguồn, lõi Rust, app SwiftUI, Compose và CI workflows trên GitHub.',
       'dl.heading': 'Cài Omni Browser',
       'dl.sub': 'Tải gói đã xác minh trực tiếp từ GitHub Releases và đối chiếu mã SHA-256.',
       'dl.btn.macos': 'Tải DMG',
+      'dl.btn.deb': 'Tải .deb',
+      'dl.btn.appimage': 'Tải AppImage',
+      'dl.btn.tar': '.tar.gz',
+      'dl.copy.nix': 'Sao chép lệnh Nix',
+      'dl.btn.winsetup': 'Tải bộ cài .exe',
+      'dl.btn.winzip': 'Bản di động .zip',
+      'dl.win.note': 'Bộ cài NSIS theo người dùng không cần quyền Admin và có trình gỡ cài đặt. Bản zip giải nén chạy ngay.',
       'dl.btn.xcfwk': 'Tải XCFramework',
       'dl.btn.ipa': 'Tải IPA chưa ký',
+      'dl.btn.apk': 'Tải Android APK',
+      'dl.apk.note': 'APK đa kiến trúc cho Android 8.0+ (API 26) kèm sẵn thư viện Rust JNI (arm64-v8a, armeabi-v7a, x86_64).',
       'dl.btn.notes': 'Ghi chú bản phát hành',
       'dl.btn.sha': 'Tải checksums',
       'dl.copy': 'Sao chép lệnh sửa',
@@ -108,7 +117,7 @@
       'dl.ipa.note': 'Cài file IPA arm64 chưa ký bằng AltStore, SideStore, Sideloadly hoặc TrollStore.',
       'ft.releases': 'Bản phát hành',
       'ft.desktop': 'Máy tính',
-      'ft.mobile': 'iOS Di động',
+      'ft.mobile': 'Di động',
       'ft.docs': 'Giao thức & Tài liệu',
       'ft.license': 'Apache License 2.0 · GitHub Pages $0/tháng',
       'ft.copy': '© 2026 The Omni Browser Authors.',
@@ -220,7 +229,7 @@
     });
   }
 
-  // Accessible Download Tabs (focusgroup + beforematch + keyboard fallback)
+  // Accessible Download Tabs (focusgroup + beforematch + keyboard + scrollIntoView)
   const tabs = Array.from(document.querySelectorAll('.dl-tab'));
   const panels = Array.from(document.querySelectorAll('.dl-panels [role="tabpanel"]'));
 
@@ -229,7 +238,14 @@
       const selected = t === targetTab;
       t.setAttribute('aria-selected', String(selected));
       t.toggleAttribute('focusgroupstart', selected);
-      if (selected && focusTab) t.focus();
+      if (selected) {
+        if (focusTab) t.focus();
+        try {
+          t.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+        } catch (_err) {
+          t.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
     });
     const targetPanelId = targetTab.dataset.panel;
     panels.forEach((p) => {
@@ -269,6 +285,22 @@
       if (matchingTab) selectTab(matchingTab);
     });
   });
+
+  // Fallback scroll edge indicators when scroll-driven animations are unsupported
+  const tablist = document.querySelector('.dl-tablist');
+  if (tablist && typeof CSS !== 'undefined' && !CSS.supports('animation-timeline', 'scroll()') && 'IntersectionObserver' in window) {
+    const first = tablist.firstElementChild;
+    const last = tablist.lastElementChild;
+    if (first && last) {
+      const edgeIo = new IntersectionObserver((entries) => {
+        for (const { target, intersectionRatio } of entries) {
+          tablist.classList.toggle(target === first ? 'more-start' : 'more-end', intersectionRatio < 1);
+        }
+      }, { root: tablist, threshold: 1, rootMargin: '1px' });
+      edgeIo.observe(first);
+      edgeIo.observe(last);
+    }
+  }
 
   // Copy command buttons
   document.querySelectorAll('.copy-btn').forEach((btn) => {
@@ -324,6 +356,18 @@
     return `${Math.round(bytes)} B`;
   }
 
+  function applyAsset(re, assets, linkId, nameId, sizeId) {
+    const asset = assets.find((a) => re.test(a.name || ''));
+    if (!asset) return null;
+    const linkEl = linkId ? document.getElementById(linkId) : null;
+    if (linkEl && (asset.browser_download_url || asset.url)) linkEl.href = asset.browser_download_url || asset.url;
+    const nameEl = nameId ? document.getElementById(nameId) : null;
+    if (nameEl) nameEl.textContent = asset.name;
+    const sizeEl = sizeId ? document.getElementById(sizeId) : null;
+    if (sizeEl && (asset.sizeLabel || asset.size)) sizeEl.textContent = asset.sizeLabel || fmtSize(asset.size);
+    return asset;
+  }
+
   function applyReleaseData(tag, htmlUrl, assets) {
     if (!tag) return;
     const verEl = document.getElementById('release-version');
@@ -331,35 +375,32 @@
     const relPage = document.getElementById('link-release-page');
     if (relPage && htmlUrl) relPage.href = htmlUrl;
 
-    const findAsset = (re) => assets.find((a) => re.test(a.name || ''));
-    const dmg = findAsset(/\.dmg$/i);
-    if (dmg) {
-      document.getElementById('meta-macos-name').textContent = dmg.name;
-      document.getElementById('meta-macos-size').textContent = dmg.sizeLabel || fmtSize(dmg.size);
-      document.getElementById('link-macos').href = dmg.browser_download_url || dmg.url;
+    applyAsset(/\.dmg$/i, assets, 'link-macos', 'meta-macos-name', 'meta-macos-size');
+
+    const deb = applyAsset(/\.deb$/i, assets, 'link-linux-deb', 'meta-linux-name', 'meta-linux-size');
+    applyAsset(/\.AppImage$/i, assets, 'link-linux-appimage', null, null);
+    applyAsset(/linux.*\.tar\.gz$/i, assets, 'link-linux-tar', null, null);
+    if (deb) {
+      const sz = deb.sizeLabel || fmtSize(deb.size);
+      const linuxSize = document.getElementById('meta-linux-size');
+      if (linuxSize && sz) linuxSize.textContent = `${sz} (.deb)`;
     }
-    const fw = findAsset(/xcframework\.zip$/i);
+
+    applyAsset(/win.*setup\.exe$/i, assets, 'link-win-setup', 'meta-win-name', 'meta-win-size');
+    applyAsset(/win.*portable\.zip$/i, assets, 'link-win-zip', null, null);
+
+    const fw = applyAsset(/xcframework\.zip$/i, assets, 'link-xcfwk', null, null);
     if (fw) {
-      document.getElementById('meta-xcfwk-name').textContent = fw.name;
-      document.getElementById('meta-xcfwk-size').textContent = fw.sizeLabel || fmtSize(fw.size);
-      document.getElementById('link-xcfwk').href = fw.browser_download_url || fw.url;
       const cmd = `unzip ${fw.name} -d mobile/ios/Frameworks/`;
       const codeEl = document.getElementById('code-xcfwk');
       if (codeEl) codeEl.textContent = cmd;
-      const copyEl = document.querySelector('#panel-xcfwk .copy-btn');
+      const copyEl = document.getElementById('copy-xcfwk');
       if (copyEl) copyEl.dataset.copy = cmd;
     }
-    const ipa = findAsset(/\.ipa$/i);
-    if (ipa) {
-      document.getElementById('meta-ipa-name').textContent = ipa.name;
-      document.getElementById('meta-ipa-size').textContent = ipa.sizeLabel || fmtSize(ipa.size);
-      document.getElementById('link-ipa').href = ipa.browser_download_url || ipa.url;
-    }
-    const sha = findAsset(/SHA256SUMS\.txt$/i);
-    if (sha) {
-      document.getElementById('meta-sha-size').textContent = sha.sizeLabel || fmtSize(sha.size);
-      document.getElementById('link-sha').href = sha.browser_download_url || sha.url;
-    }
+
+    applyAsset(/\.ipa$/i, assets, 'link-ipa', 'meta-ipa-name', 'meta-ipa-size');
+    applyAsset(/\.apk$/i, assets, 'link-apk', 'meta-apk-name', 'meta-apk-size');
+    applyAsset(/SHA256SUMS\.txt$/i, assets, 'link-sha', null, 'meta-sha-size');
   }
 
   fetch('./release-manifest.json')

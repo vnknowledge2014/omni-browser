@@ -13,8 +13,39 @@
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+
+fn write_all_at_offset(file: &File, buf: &[u8], offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.write_all_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut written = 0usize;
+        while written < buf.len() {
+            let n = file.seek_write(&buf[written..], offset + written as u64)?;
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "seek_write returned 0 bytes",
+                ));
+            }
+            written += n;
+        }
+        Ok(())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = (file, buf, offset);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "positional write not supported on this platform",
+        ))
+    }
+}
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -796,7 +827,7 @@ impl HttpIdmEngine {
             }
 
             let slice_to_write = &chunk[..write_len as usize];
-            if let Err(e) = file.write_all_at(slice_to_write, cursor) {
+            if let Err(e) = write_all_at_offset(&file, slice_to_write, cursor) {
                 let err = format!("[Worker {}] pwrite failed at offset {}: {}", segment.id, cursor, e);
                 eprintln!("{}", err);
                 let mut lock = dl.error_msg.write().await;

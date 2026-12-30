@@ -519,3 +519,106 @@ pub fn strip_tracking_params(raw_url: &str) -> Value {
         "changed": true
     })
 }
+
+fn parse_network_domain_rule(raw_line: &str) -> Option<(bool, String, bool)> {
+    let trimmed = raw_line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('!') {
+        return None;
+    }
+    let (is_allow, body) = if let Some(rest) = trimmed.strip_prefix("@@") {
+        (true, rest)
+    } else {
+        (false, trimmed)
+    };
+    let (pattern, opts) = match body.split_once('$') {
+        Some((p, o)) => (p.trim(), o.to_ascii_lowercase()),
+        None => (body.trim(), String::new()),
+    };
+    let domain_part = pattern.strip_prefix("||")?;
+    let domain_raw = domain_part
+        .trim_end_matches('^')
+        .split(['/', '?', '*'])
+        .next()
+        .unwrap_or("");
+    let domain = normalize_cosmetic_host(domain_raw);
+    if domain.is_empty() || !domain.contains('.') {
+        return None;
+    }
+    let third_party_only = opts.split(',').any(|o| o.trim() == "third-party" || o.trim() == "3p");
+    Some((is_allow, domain, third_party_only))
+}
+
+fn is_same_site_registrable(host_a: &str, host_b: &str) -> bool {
+    if host_a.is_empty() || host_b.is_empty() {
+        return false;
+    }
+    if host_a == host_b {
+        return true;
+    }
+    fn tail2(h: &str) -> String {
+        let parts: Vec<&str> = h.split('.').collect();
+        if parts.len() >= 2 {
+            format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1])
+        } else {
+            h.to_owned()
+        }
+    }
+    tail2(host_a) == tail2(host_b)
+}
+
+pub fn should_block_request(
+    raw_url: &str,
+    page_host: &str,
+    user_rules: &str,
+    enabled_builtin: bool,
+) -> Value {
+    let Ok(parsed) = Url::parse(raw_url.trim()) else {
+        return json!({ "ok": true, "blocked": false, "matchedRule": "" });
+    };
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return json!({ "ok": true, "blocked": false, "matchedRule": "" });
+    }
+    let Some(req_host_raw) = parsed.host_str() else {
+        return json!({ "ok": true, "blocked": false, "matchedRule": "" });
+    };
+    let req_host = normalize_cosmetic_host(req_host_raw);
+    let doc_host = normalize_cosmetic_host(page_host);
+    let is_third_party = !doc_host.is_empty() && !is_same_site_registrable(&req_host, &doc_host);
+
+    let parsed_user = parse_user_custom_filters(user_rules);
+
+    // 1. User allowlist (@@) rules take top precedence
+    for line in &parsed_user.network_rules {
+        if let Some((true, domain, tp_only)) = parse_network_domain_rule(line)
+            && (!tp_only || is_third_party)
+            && host_matches_domain(&req_host, &domain)
+        {
+            return json!({ "ok": true, "blocked": false, "matchedRule": line });
+        }
+    }
+
+    // 2. User block rules
+    for line in &parsed_user.network_rules {
+        if let Some((false, domain, tp_only)) = parse_network_domain_rule(line)
+            && (!tp_only || is_third_party)
+            && host_matches_domain(&req_host, &domain)
+        {
+            return json!({ "ok": true, "blocked": true, "matchedRule": line });
+        }
+    }
+
+    // 3. Built-in tracker/ad domain list (third-party or exact ad host)
+    if enabled_builtin {
+        for &domain in BUILTIN_BLOCK_DOMAINS {
+            if host_matches_domain(&req_host, domain) {
+                return json!({
+                    "ok": true,
+                    "blocked": true,
+                    "matchedRule": format!("||{domain}^")
+                });
+            }
+        }
+    }
+
+    json!({ "ok": true, "blocked": false, "matchedRule": "" })
+}

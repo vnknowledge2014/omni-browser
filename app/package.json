@@ -1,7 +1,7 @@
 {
   "name": "omni-browser",
   "productName": "Omni Browser",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Omni Browser — AI-Native Workspace Browser with Omni AI, Zero-Jank ProMotion Rendering & Multi-Process Shielding",
   "license": "Apache-2.0",
   "main": "src/main.js",

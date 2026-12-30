@@ -20,6 +20,7 @@ char* omni_mobile_e2ee_merge_workspace(const char* request_json);
 // AdGuard & Anti-Tracking + Apple WKContentRuleList Compiler
 char* omni_mobile_adblock_compile_wk_rules(const char* request_json);
 char* omni_mobile_adblock_cosmetic_css(const char* request_json);
+char* omni_mobile_adblock_should_block(const char* request_json);
 char* omni_mobile_strip_tracking(const char* raw_url);
 
 // Omni AI <gap:untrusted> Prompt Spotlighting
