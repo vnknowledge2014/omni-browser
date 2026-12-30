@@ -905,6 +905,21 @@ code, pre {
   max-width: 100%;
 }
 
+.guide-panels > [role="tabpanel"][hidden],
+.dl-panels > [role="tabpanel"][hidden] {
+  align-self: start;
+  pointer-events: none;
+  visibility: hidden;
+  z-index: 0;
+}
+
+.guide-panels > [role="tabpanel"]:not([hidden]),
+.dl-panels > [role="tabpanel"]:not([hidden]) {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+}
+
 .guide-grid {
   margin-top: 16px;
   display: grid;

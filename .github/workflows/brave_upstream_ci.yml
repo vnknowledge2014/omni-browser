@@ -6,8 +6,18 @@ name: Brave Upstream & Native Core CI
 on:
   push:
     branches: [main, master, "feature/**", "agent/**"]
+    paths-ignore:
+      - "site/**"
+      - "video/**"
+      - "docs/**"
+      - "*.md"
   pull_request:
     branches: [main, master]
+    paths-ignore:
+      - "site/**"
+      - "video/**"
+      - "docs/**"
+      - "*.md"
   schedule:
     # Weekly upstream Brave compatibility & patch conflict check (Mondays 04:00 UTC)
     - cron: "0 4 * * 1"
@@ -19,7 +29,7 @@ permissions:
 jobs:
   rust-core-and-upstream-sync:
     name: Native Rust Core, ASan FFI & Brave Upstream Sync
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - name: Checkout repository

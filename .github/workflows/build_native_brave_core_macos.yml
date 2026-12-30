@@ -36,7 +36,7 @@ permissions:
 jobs:
   validate_native_overlay_and_rust_ffi:
     name: Validate Native Overlay, Rust FFI & Packaging Spec
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - name: Checkout repository

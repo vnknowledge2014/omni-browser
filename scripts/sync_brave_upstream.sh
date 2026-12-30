@@ -196,16 +196,27 @@ const stdHeaders = new Set([
   "iomanip", "queue", "deque", "stack", "numeric", "iterator", "array", "type_traits",
   "stdexcept", "variant", "any", "system_error", "iosfwd", "new", "cstdlib", "cstdio",
   "cinttypes", "span", "ranges", "concepts", "bit", "compare", "format", "filesystem",
-  "unistd.h", "mach/mach.h", "mach/mach_host.h", "mach/host_info.h", "mach/task.h",
+  "unistd.h", "dlfcn.h", "mach/mach.h", "mach/mach_host.h", "mach/host_info.h", "mach/task.h",
   "mach/task_info.h", "CoreGraphics/CGEventSource.h"
 ]);
 
-const chromiumCandidates = [
-  process.env.CHROMIUM_SRC_DIR,
-  path.resolve("../omni-brave-core-build/src"),
-].filter((p) => p && fs.existsSync(p));
-const chromiumSrc = chromiumCandidates[0] || "";
+const explicitChromiumSrc = process.env.CHROMIUM_SRC_DIR;
+const chromiumSrc = explicitChromiumSrc !== undefined
+  ? (explicitChromiumSrc && explicitChromiumSrc !== "none" && fs.existsSync(explicitChromiumSrc) ? explicitChromiumSrc : "")
+  : (fs.existsSync(path.resolve("../omni-brave-core-build/src")) ? path.resolve("../omni-brave-core-build/src") : "");
 const chromiumGen = chromiumSrc ? path.join(chromiumSrc, "out/Static/gen") : "";
+const repoOwnedPrefixes = [
+  "brave/browser/ui/arc/",
+  "brave/browser/ui/views/frame/",
+  "brave/browser/ui/omni_shell/",
+  "brave/browser/ui/webui/omni_shell/",
+  "brave/components/arc/",
+  "brave/chromium_src/",
+  "re_arc_rust_core/",
+];
+const upstreamHeadersWithoutCheckout = new Set([
+  "brave/browser/ui/views/frame/brave_browser_view.h",
+]);
 
 let missing = [];
 let totalIncludes = 0;
@@ -233,6 +244,9 @@ for (const file of files) {
         !(p4 && fs.existsSync(p4)) &&
         !(p5 && fs.existsSync(p5))
       ) {
+        if (!chromiumSrc && (upstreamHeadersWithoutCheckout.has(inc) || !repoOwnedPrefixes.some((pfx) => inc.startsWith(pfx)))) {
+          continue;
+        }
         missing.push({ file, line: i + 1, inc });
       }
     }

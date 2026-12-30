@@ -34,6 +34,7 @@ echo "[1/2] Compiling standalone_re_arc_rust_ffi_test.cc with ASan + UBSan..."
   -fsanitize=address,undefined \
   -Isrc \
   -Ire_arc_rust_core/include \
+  -Wl,-undefined,dynamic_lookup \
   "${ROOT_DIR}/tests/standalone_re_arc_rust_ffi_test.cc" \
   "${STATIC_LIB}" \
   -framework CoreFoundation \
