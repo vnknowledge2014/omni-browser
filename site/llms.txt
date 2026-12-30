@@ -1,0 +1,15 @@
+# Omni Browser
+
+> Spatial workspace browser on native brave-core with Rust Omni Shields, GraphProtocol (GAP v2.2.0), Zero-Knowledge E2EE Cloud Sync, Omni AI, and native iOS Mobile.
+
+## Site & Downloads
+- [Omni Browser Website](https://vnknowledge2014.github.io/omni-browser/): Product overview, interactive Split Grid preview, architecture map, FAQ, and downloads.
+- [GitHub Repository](https://github.com/vnknowledge2014/omni-browser): Source code, Rust cores, native brave-core overlay, and Apache-2.0 license.
+- [GitHub Releases](https://github.com/vnknowledge2014/omni-browser/releases): Prebuilt macOS DMG, iOS XCFramework, unsigned iOS IPA, and SHA-256 checksums.
+- [Release v1.0.0](https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.0.0): First release combining Desktop Native (GAP v2.2.0) and Mobile iOS v1.
+
+## Architecture & Docs
+- [README](https://github.com/vnknowledge2014/omni-browser/blob/main/README.md): Build instructions, Desktop Chromium/brave-core architecture, and Rust FFI overview.
+- [Mobile iOS App](https://github.com/vnknowledge2014/omni-browser/tree/main/mobile): Shared Rust core (`omni_mobile_core`) and SwiftUI + WKWebView iOS browser.
+- [Release Manifest JSON](https://vnknowledge2014.github.io/omni-browser/release-manifest.json): Machine-readable release metadata, asset sizes, and SHA-256 digests.
+- [DESIGN.md](https://vnknowledge2014.github.io/omni-browser/DESIGN.md): Visual tokens, grid rules, accessibility, and motion budgets.

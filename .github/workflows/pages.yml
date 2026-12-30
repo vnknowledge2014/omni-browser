@@ -1,0 +1,77 @@
+# Copyright (c) 2026 The Omni Browser Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build & Deploy Pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble _site artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp -R site/* _site/
+          touch _site/.nojekyll
+
+          # Refresh release-manifest.json from latest published release if available
+          if gh release view --json tagName,name,url,publishedAt,assets > /tmp/latest_rel.json 2>/dev/null; then
+            node -e '
+              const fs = require("fs");
+              const rel = JSON.parse(fs.readFileSync("/tmp/latest_rel.json", "utf8"));
+              const fmt = (b) => b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + " MB" : b + " B";
+              const out = {
+                tag: rel.tagName,
+                version: String(rel.tagName || "").replace(/^v/, ""),
+                name: rel.name || ("Omni Browser " + rel.tagName),
+                url: rel.url,
+                publishedAt: rel.publishedAt,
+                assets: (rel.assets || []).map((a) => ({
+                  name: a.name,
+                  size: a.size,
+                  sizeLabel: fmt(a.size),
+                  url: a.url,
+                })),
+              };
+              fs.writeFileSync("_site/release-manifest.json", JSON.stringify(out, null, 2) + "\n");
+            ' || echo "Keeping committed site/release-manifest.json"
+          else
+            echo "Using committed site/release-manifest.json"
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,5 +1,14 @@
 # Omni Browser — AI-Native Workspace Browser on Ultra-Stripped `brave-core`
 
+[![Website](https://img.shields.io/badge/Website-GitHub%20Pages-bfb21a?style=flat-square)](https://vnknowledge2014.github.io/omni-browser/)
+[![Releases](https://img.shields.io/badge/Releases-v1.0.0-181715?style=flat-square)](https://github.com/vnknowledge2014/omni-browser/releases)
+[![License](https://img.shields.io/badge/License-Apache%202.0-1b6e3c?style=flat-square)](LICENSE)
+
+- **Product Website & Downloads:** https://vnknowledge2014.github.io/omni-browser/
+- **GitHub Releases:** https://github.com/vnknowledge2014/omni-browser/releases (macOS DMG, iOS XCFramework, unsigned `arm64` IPA, `SHA256SUMS.txt`)
+- **Mobile iOS v1 (`mobile/`):** Native SwiftUI + `WKWebView` paired with `omni_mobile_core` (shared Rust E2EE Sync, AdGuard → `WKContentRuleList`, tracking stripper, Omni AI `<gap:untrusted>`, and **GraphProtocol v2.2.0** `lan+pqc://` QR Pairing).
+- **CI/CD Version Release:** Run `./scripts/bump_version.sh <X.Y.Z>`, commit, tag `v<X.Y.Z>`, and push to trigger [`.github/workflows/release.yml`](.github/workflows/release.yml) and [`.github/workflows/pages.yml`](.github/workflows/pages.yml).
+
 **Omni Browser** (formerly `Re-Arc`) unifies spatial workspace browsing (Vertical 7-Zone Sidebar, Spaces, Profile-Scoped Top Apps, 1–4 Pane Split View, Auto-Archive Today Tabs, Omni Mini, Peek, Air Traffic Control, Command Bar, 380px Omni Library Drawer, Boosts 2.0, Easels & Omni Notes, `< 5ms` `omni://start` Hub) with the **Omni AI** multi-protocol intelligence suite natively onto **Ultra-Stripped `brave-core` (Chromium)** across **macOS, Windows, and Linux**, combining:
 - **Zero-IPC Native C++ `views::View` Architecture** (eliminating Swift/AppKit <-> Chromium Mach IPC overhead and renderer retain-cycle leaks),
 - **Native Rust Network-Stack Adblocking & Privacy** (**Omni Shields** / `brave/adblock-rust`, CNAME Uncloaking, Fingerprinting Protection V2),

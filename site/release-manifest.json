@@ -1,0 +1,41 @@
+{
+  "tag": "v1.0.0",
+  "version": "1.0.0",
+  "name": "Omni Browser v1.0.0",
+  "url": "https://github.com/vnknowledge2014/omni-browser/releases/tag/v1.0.0",
+  "publishedAt": "2026-12-30T16:11:09Z",
+  "assets": [
+    {
+      "id": "macos",
+      "name": "Omni-Browser-v1.0.0-macOS-x86_64.dmg",
+      "size": 653358084,
+      "sizeLabel": "623 MB",
+      "sha256": "0f676691fb5478c9f4c9ccba5c0eb50b6211061a241c1790aee0dc267431a23b",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/Omni-Browser-v1.0.0-macOS-x86_64.dmg"
+    },
+    {
+      "id": "ios-xcfwk",
+      "name": "OmniMobileCore-v1.0.0.xcframework.zip",
+      "size": 52711419,
+      "sizeLabel": "50.3 MB",
+      "sha256": "0dffe46f42b5f6e0e4a906c47bbda6ad61be540875e42e6066f4dc33a59be5cc",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/OmniMobileCore-v1.0.0.xcframework.zip"
+    },
+    {
+      "id": "ios-ipa",
+      "name": "OmniBrowserMobile-v1.0.0-ios-unsigned.ipa",
+      "size": 2135278,
+      "sizeLabel": "2.0 MB",
+      "sha256": "cd6f0b2f86048a38d729920c5524525a4a8f18dcf7017a21318dc3ae32d8143b",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/OmniBrowserMobile-v1.0.0-ios-unsigned.ipa"
+    },
+    {
+      "id": "checksums",
+      "name": "SHA256SUMS.txt",
+      "size": 315,
+      "sizeLabel": "315 B",
+      "sha256": "",
+      "url": "https://github.com/vnknowledge2014/omni-browser/releases/download/v1.0.0/SHA256SUMS.txt"
+    }
+  ]
+}

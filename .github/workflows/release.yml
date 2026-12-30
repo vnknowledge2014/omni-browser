@@ -1,0 +1,175 @@
+# Copyright (c) 2026 The Omni Browser Authors. All rights reserved.
+# Licensed under the Apache License, Version 2.0 (the "License"); see LICENSE.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v1.0.0)"
+        required: true
+        type: string
+        default: v1.0.0
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify Version Consistency & Core Interop
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Verify tag matches package.json, Cargo.toml & Info.plist
+        id: meta
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          EXPECTED_VER="${TAG#v}"
+          PKG_VER="$(node -e 'console.log(require("./app/package.json").version)')"
+          CARGO_VER="$(sed -n 's/^version = "\([^"]*\)"/\1/p' mobile/core/Cargo.toml | head -n1)"
+          IOS_VER="$(python3 -c 'import plistlib; print(plistlib.load(open("mobile/ios/OmniBrowserMobile/Info.plist","rb"))["CFBundleShortVersionString"])')"
+          echo "Tag=${TAG} | package.json=${PKG_VER} | Cargo.toml=${CARGO_VER} | Info.plist=${IOS_VER}"
+          if [[ "${EXPECTED_VER}" != "${PKG_VER}" || "${EXPECTED_VER}" != "${CARGO_VER}" || "${EXPECTED_VER}" != "${IOS_VER}" ]]; then
+            echo "::error::Version mismatch! Run ./scripts/bump_version.sh ${EXPECTED_VER} before tagging."
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: ${{ runner.os }}-omni-mobile-verify-${{ hashFiles('mobile/core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-omni-mobile-verify-
+
+      - name: Test Mobile Rust Core & E2EE Node-Rust Interop
+        run: |
+          cargo test --manifest-path mobile/core/Cargo.toml --release
+          cargo build --manifest-path mobile/core/Cargo.toml --release --bin omni-mobile-cli
+          node --test tests/test_mobile_e2ee_sync_interop.js
+
+      - name: Test GraphProtocol Contracts
+        run: |
+          if ls tests/test_graphprotocol*.js >/dev/null 2>&1; then
+            node --test tests/test_graphprotocol*.js
+          fi
+
+  build-linux-core:
+    name: Build Linux Rust CLI (x86_64)
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: ${{ runner.os }}-omni-mobile-verify-${{ hashFiles('mobile/core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-omni-mobile-verify-
+
+      - name: Build & Package omni-mobile-cli
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          cargo build --manifest-path mobile/core/Cargo.toml --release --bin omni-mobile-cli
+          echo '{"cmd":"strip_tracking","url":"https://example.com/?utm_source=ci"}' | ./mobile/core/target/release/omni-mobile-cli
+          PKG="omni-mobile-cli-${TAG}-x86_64-unknown-linux-gnu"
+          mkdir -p "dist-linux/${PKG}"
+          cp mobile/core/target/release/omni-mobile-cli LICENSE README.md "dist-linux/${PKG}/"
+          tar -C dist-linux -czf "dist-linux/${PKG}.tar.gz" "${PKG}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-core
+          path: dist-linux/*.tar.gz
+          if-no-files-found: error
+
+  build-ios:
+    name: Build iOS XCFramework & Unsigned IPA
+    needs: verify
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.tag }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-ios,aarch64-apple-ios-sim,aarch64-apple-ios
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mobile/core/target
+          key: ${{ runner.os }}-omni-mobile-ios-${{ hashFiles('mobile/core/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-omni-mobile-ios-
+
+      - name: Build OmniMobileCore.xcframework & Unsigned IPA
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          chmod +x mobile/scripts/build_ios_core.sh mobile/scripts/package_ios_unsigned_ipa.sh
+          ./mobile/scripts/build_ios_core.sh
+          ./mobile/scripts/package_ios_unsigned_ipa.sh "${TAG}" out/dist/release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-ios
+          path: out/dist/release/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [verify, build-linux-core, build-ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Generate CI Checksums & Upload (idempotent)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          (cd release-assets && sha256sum * > "SHA256SUMS-ci-${TAG}.txt")
+          ls -lh release-assets
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --title "Omni Browser ${TAG}" --generate-notes
+          fi
+          gh release upload "${TAG}" release-assets/* --clobber

@@ -51,3 +51,6 @@ mobile/core/target/
 mobile/ios/Frameworks/*.xcframework
 mobile/ios/build/
 mobile/ios/DerivedData/
+
+# Taste Skill inspection workspace
+.taste-skill/
