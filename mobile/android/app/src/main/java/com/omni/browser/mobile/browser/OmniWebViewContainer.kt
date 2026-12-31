@@ -9,9 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.omni.browser.mobile.core.BrowserStore
 import com.omni.browser.mobile.core.MobileTab
+import com.omni.browser.mobile.ui.theme.OmniTheme
 
 @Composable
 fun OmniWebViewContainer(
@@ -20,13 +23,14 @@ fun OmniWebViewContainer(
     onFileChooser: (callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams) -> Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val palette = OmniTheme.palette
+
     LaunchedEffect(tab.id) {
         store.webViewManager.pauseInactive(tab.id)
     }
 
     DisposableEffect(tab.id) {
         onDispose {
-            // Keep WebView alive inside WebViewManager for instant, zero-reload tab switching.
             store.webViewManager.get(tab.id)?.let { wv ->
                 if (store.activeWebView === wv && store.activeTab?.id != tab.id) {
                     store.activeWebView = null
@@ -38,16 +42,30 @@ fun OmniWebViewContainer(
     AndroidView(
         modifier = modifier,
         factory = { context ->
-            FrameLayout(context).apply {
+            val container = FrameLayout(context).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
                 )
             }
+            SwipeRefreshLayout(context).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                setProgressBackgroundColorSchemeColor(palette.surfaceElevated.toArgb())
+                setColorSchemeColors(palette.accent.toArgb())
+                addView(container)
+                setOnRefreshListener {
+                    store.activeWebView?.reload()
+                }
+                tag = container
+            }
         },
-        update = { host ->
+        update = { swipeRefresh ->
+            val host = swipeRefresh.tag as FrameLayout
             val wv = store.webViewManager.getOrCreate(
-                context = host.context,
+                context = swipeRefresh.context,
                 tab = tab,
                 store = store,
                 onFileChooser = onFileChooser,
@@ -63,6 +81,11 @@ fun OmniWebViewContainer(
                     ),
                 )
             }
+            swipeRefresh.setProgressBackgroundColorSchemeColor(palette.surfaceElevated.toArgb())
+            swipeRefresh.setColorSchemeColors(palette.accent.toArgb())
+            swipeRefresh.setOnChildScrollUpCallback { _, _ -> wv.canScrollVertically(-1) }
+            swipeRefresh.isRefreshing = store.isLoading && swipeRefresh.isRefreshing
+
             store.activeWebView = wv
             store.updateNavState(wv)
             store.webViewManager.pauseInactive(tab.id)

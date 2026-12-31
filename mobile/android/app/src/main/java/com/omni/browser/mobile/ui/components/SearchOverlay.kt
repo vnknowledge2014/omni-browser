@@ -1,8 +1,8 @@
 package com.omni.browser.mobile.ui.components
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,26 +23,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tab
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPasteGo
+import androidx.compose.material.icons.rounded.NorthWest
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,37 +52,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.omni.browser.mobile.core.BrowserStore
-import com.omni.browser.mobile.core.SearchEngine
+import com.omni.browser.mobile.ui.i18n.OmniI18n
 import com.omni.browser.mobile.ui.theme.OmniTheme
 
 private data class SuggestionItem(
     val title: String,
     val subtitle: String,
     val url: String,
-    val icon: ImageVector,
-    val isTabSwitch: Boolean = false,
-    val tabId: String? = null,
+    val tag: String,
 )
+
+private val QUICK_DOMAIN_TOKENS = listOf(".com", ".vn", ".org", ".io", "/", ":", "https://")
 
 @Composable
 fun SearchOverlay(store: BrowserStore) {
     val p = OmniTheme.palette
+    val s = OmniI18n.strings
     val ctx = LocalContext.current
     val focusRequester = remember { FocusRequester() }
-    val initial = store.searchOverlayInitialQuery
-    var field by remember(initial) {
-        mutableStateOf(TextFieldValue(text = initial, selection = TextRange(0, initial.length)))
-    }
+    var query by remember(store.searchOverlayInitialQuery) { mutableStateOf(store.searchOverlayInitialQuery) }
+
     val clipboardText = remember {
         runCatching {
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -92,77 +88,243 @@ fun SearchOverlay(store: BrowserStore) {
         }.getOrDefault("")
     }
 
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+    val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { res ->
+        val raw = res.contents?.trim().orEmpty()
+        if (raw.startsWith("http://") || raw.startsWith("https://")) {
+            store.navigate(raw)
+        } else if (raw.startsWith("gap-pair://")) {
+            val err = store.acceptGapQr(raw)
+            store.isSearchOverlayOpen = false
+            if (err != null) store.toast(err)
+        } else if (raw.isNotBlank()) {
+            store.navigate(raw)
+        }
     }
 
-    val query = field.text.trim().lowercase()
-    val suggestions = remember(query, store.activeTabs, store.activeFavorites, store.activeSpace.pinned, store.state.history) {
-        val list = mutableListOf<SuggestionItem>()
-        val seen = mutableSetOf<String>()
-        fun addIfMatch(item: SuggestionItem) {
-            if (query.isNotEmpty() && !item.title.lowercase().contains(query) && !item.url.lowercase().contains(query)) return
-            val key = "${item.isTabSwitch}:${item.url}"
-            if (seen.add(key)) list.add(item)
-        }
-        store.activeTabs.filter { !it.isStartPage }.forEach {
-            addIfMatch(SuggestionItem(it.title.ifBlank { it.displayHost }, "Open tab · ${it.displayHost}", it.url, Icons.Filled.Tab, isTabSwitch = true, tabId = it.id))
-        }
-        store.activeFavorites.forEach {
-            addIfMatch(SuggestionItem(it.title, it.displayHost, it.url, Icons.Filled.Star))
-        }
-        store.activeSpace.pinned.forEach { pin ->
-            pin.url?.let { u ->
-                addIfMatch(SuggestionItem(pin.title, pin.displayHost, u, Icons.Filled.PushPin))
+    val suggestions = remember(query, store.activeFavorites, store.activeSpace.pinned, store.state.history) {
+        val q = query.trim().lowercase()
+        val seen = HashSet<String>()
+        val all = buildList {
+            store.activeFavorites.forEach { fav ->
+                if (seen.add(fav.url)) add(SuggestionItem(fav.title, fav.displayHost, fav.url, "Fav"))
             }
-        }
-        if (!store.isPrivateMode) {
+            store.activeSpace.pinned.forEach { pin ->
+                val u = pin.url ?: return@forEach
+                if (seen.add(u)) add(SuggestionItem(pin.title, pin.displayHost, u, "Pin"))
+            }
             store.state.history.take(30).forEach { h ->
-                addIfMatch(SuggestionItem(h.title, h.displayHost, h.url, Icons.Filled.History))
+                if (seen.add(h.url)) add(SuggestionItem(h.title, h.displayHost, h.url, "Hist"))
             }
         }
-        list.take(18)
+        if (q.isEmpty()) all.take(8)
+        else all.filter {
+            it.title.lowercase().contains(q) || it.url.lowercase().contains(q)
+        }.take(10)
     }
 
-    Surface(
-        color = p.bg,
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(p.bg.copy(alpha = 0.96f))
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top search input bar
+            // Suggestions scroll area filling top, keeping thumb input bottom-anchored!
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (query.isNotBlank()) {
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.accent.copy(alpha = 0.12f))
+                                .border(1.dp, p.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                                .clickable {
+                                    val q = query.trim()
+                                    store.isSearchOverlayOpen = false
+                                    store.showAiSheet = true
+                                    store.sendAiMessage("ask", q, q)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "${s.askOmniAi}: \"$query\"",
+                                color = p.ink,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+
+                items(suggestions, key = { it.url }) { sug ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { store.navigate(sug.url) }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                    ) {
+                        FaviconBadge(
+                            url = sug.url,
+                            label = sug.title.ifBlank { sug.subtitle },
+                            faviconCache = store.faviconCache,
+                            isPrivateMode = store.isPrivateMode,
+                            size = 30.dp,
+                            cornerRadius = 8.dp,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = sug.title.ifBlank { sug.subtitle },
+                                color = p.ink,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = sug.subtitle,
+                                color = p.inkMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(
+                            onClick = { query = sug.url },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(Icons.Rounded.NorthWest, contentDescription = null, tint = p.inkMuted, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                if (clipboardText.isNotBlank() && clipboardText != query) {
+                    item {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(p.surfaceElevated)
+                                .border(1.dp, p.border, RoundedCornerShape(12.dp))
+                                .clickable { store.navigate(clipboardText) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentPasteGo, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(s.pasteAndGo, color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = clipboardText,
+                                    color = p.inkMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick Domain Token Strip right above keyboard
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(p.surface)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(QUICK_DOMAIN_TOKENS) { token ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(p.surfaceElevated)
+                            .border(1.dp, p.border, RoundedCornerShape(999.dp))
+                            .clickable { query += token }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(token, color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+
+            // Bottom-Anchored Omnibox Input Bar
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .background(p.surface)
+                    .border(width = 1.dp, color = p.border.copy(alpha = 0.6f))
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
+                IconButton(
+                    onClick = { store.isSearchOverlayOpen = false },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = p.ink)
+                }
                 OutlinedTextField(
-                    value = field,
-                    onValueChange = { field = it },
+                    value = query,
+                    onValueChange = { query = it },
                     placeholder = {
                         Text(
-                            text = if (store.isPrivateMode) "Search privately or enter URL" else "Search ${store.state.searchEngine.label} or enter URL",
+                            text = if (store.isPrivateMode) s.searchPrivatePlaceholder else s.searchPlaceholder,
                             color = p.inkMuted,
+                            fontSize = 14.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Filled.Search, contentDescription = null, tint = p.inkMuted, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
                     },
                     trailingIcon = {
-                        if (field.text.isNotEmpty()) {
-                            IconButton(onClick = { field = TextFieldValue("") }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear", tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Rounded.Close, contentDescription = null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+                            }
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    qrLauncher.launch(
+                                        ScanOptions()
+                                            .setPrompt("Scan URL or Desktop QR")
+                                            .setBeepEnabled(false),
+                                    )
+                                },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(Icons.Rounded.QrCodeScanner, contentDescription = "QR", tint = p.inkMuted, modifier = Modifier.size(18.dp))
                             }
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(999.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = p.surfaceElevated,
                         unfocusedContainerColor = p.surfaceElevated,
@@ -173,163 +335,26 @@ fun SearchOverlay(store: BrowserStore) {
                         cursorColor = p.accent,
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        val target = field.text.trim()
-                        if (target.isNotEmpty()) store.navigate(target)
-                    }),
+                    keyboardActions = KeyboardActions(onGo = { if (query.isNotBlank()) store.navigate(query) }),
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(focusRequester),
                 )
-                Spacer(Modifier.width(4.dp))
-                TextButton(onClick = { store.isSearchOverlayOpen = false }) {
-                    Text("Cancel", color = p.inkMuted, fontWeight = FontWeight.Medium)
-                }
-            }
-
-            // Search engine quick selector chips
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-            ) {
-                items(SearchEngine.entries) { engine ->
-                    val selected = store.state.searchEngine == engine
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) p.accent else p.surface)
-                            .border(1.dp, if (selected) p.accent else p.border, RoundedCornerShape(8.dp))
-                            .clickable {
-                                store.updateSettings(searchEngine = engine)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = engine.label,
-                            color = if (selected) p.accentInk else p.ink,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-
-            // Current page copy & Clipboard Paste & Go
-            val currentUrl = store.activeTab?.url.orEmpty()
-            if (currentUrl.isNotBlank() || clipboardText.isNotBlank()) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (query.isNotBlank()) p.accent else p.surfaceElevated)
+                        .clickable(enabled = query.isNotBlank()) { store.navigate(query) },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (currentUrl.isNotBlank()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.card)
-                                .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("url", currentUrl))
-                                    store.toast("Copied link")
-                                    store.isSearchOverlayOpen = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = p.inkMuted, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(store.activeTab?.title?.ifBlank { "Current page" } ?: "Current page", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(currentUrl, color = p.inkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Text("Copy", color = p.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    if (clipboardText.isNotBlank() && clipboardText != currentUrl) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.card)
-                                .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                .clickable { store.navigate(clipboardText) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Icon(Icons.Filled.ContentPaste, contentDescription = null, tint = p.accent, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Paste & Go", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text(clipboardText.take(90), color = p.inkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = p.border, thickness = 0.5.dp)
-
-            // Instant suggestions list
-            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                if (field.text.trim().isNotEmpty()) {
-                    item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { store.navigate(field.text.trim()) }
-                                .padding(horizontal = 16.dp, vertical = 13.dp),
-                        ) {
-                            Icon(Icons.Filled.Search, contentDescription = null, tint = p.accent, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = field.text.trim(),
-                                color = p.ink,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(store.state.searchEngine.label, color = p.inkMuted, fontSize = 11.sp)
-                        }
-                        HorizontalDivider(color = p.border.copy(alpha = 0.5f), thickness = 0.5.dp)
-                    }
-                }
-
-                items(suggestions) { item ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (item.isTabSwitch && item.tabId != null) {
-                                    store.activeTabs.firstOrNull { it.id == item.tabId }?.let(store::selectTab)
-                                    store.isSearchOverlayOpen = false
-                                } else {
-                                    store.navigate(item.url)
-                                }
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        Icon(
-                            imageVector = item.icon,
-                            contentDescription = null,
-                            tint = if (item.isTabSwitch) p.accent else p.inkMuted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(item.title, color = p.ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(item.subtitle, color = p.inkMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (item.isTabSwitch) {
-                            Text("Switch", color = p.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = "Go",
+                        tint = if (query.isNotBlank()) p.accentInk else p.inkMuted,
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
             }
         }

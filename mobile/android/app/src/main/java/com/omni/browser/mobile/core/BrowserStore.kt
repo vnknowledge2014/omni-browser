@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebStorage
@@ -29,11 +30,19 @@ import java.net.URI
 import java.net.URLEncoder
 import java.util.UUID
 
+data class JsDialogRequest(
+    val origin: String,
+    val message: String,
+    val isConfirm: Boolean,
+    val result: JsResult,
+)
+
 class BrowserStore(app: Application) : AndroidViewModel(app) {
     private val stateFile = File(app.filesDir, "omni_mobile_state.json")
     private var toastJob: Job? = null
 
     val webViewManager = WebViewManager()
+    val faviconCache = FaviconCache(app, viewModelScope)
 
     var state by mutableStateOf(loadInitialState())
         private set
@@ -41,8 +50,12 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
     // Thread-safe mirrors read by WebViewClient.shouldInterceptRequest on IO thread
     @Volatile var volatileAdblockEnabled: Boolean = state.adblockEnabled
     @Volatile var volatileStripTracking: Boolean = state.stripTrackingEnabled
+    @Volatile var volatileBlockAnnoyances: Boolean = state.blockAnnoyances
     @Volatile var volatileAdguardRules: String = state.adguardUserRules
+    @Volatile var volatileShieldDisabledHosts: Set<String> = state.shieldDisabledHosts
     @Volatile var volatilePageHost: String = ""
+
+    val erroredTabIds: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
 
     var isPrivateMode by mutableStateOf(false)
     val privateTabs = mutableStateListOf<MobileTab>()
@@ -50,9 +63,13 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
 
     var showDrawer by mutableStateOf(false)
     var showQuickMenu by mutableStateOf(false)
+    var showSiteInfoSheet by mutableStateOf(false)
+    var showBookmarksSheet by mutableStateOf(false)
+    var showDownloadsSheet by mutableStateOf(false)
     var showAiSheet by mutableStateOf(false)
     var showLanPairing by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
+    var settingsPage by mutableStateOf(SettingsPage.HUB)
     var showReader by mutableStateOf(false)
     var showHistorySheet by mutableStateOf(false)
 
@@ -66,8 +83,13 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
 
     var desktopModeTabIds by mutableStateOf<Set<String>>(emptySet())
     val tabFavicons = mutableStateMapOf<String, Bitmap>()
+    val tabThumbnails = mutableStateMapOf<String, Bitmap>()
+    val tabBlockedHosts = mutableStateMapOf<String, List<String>>()
+
     var activeTabError by mutableStateOf<TabLoadError?>(null)
     var recentlyClosedTab by mutableStateOf<MobileTab?>(null)
+    var linkContextTarget by mutableStateOf<LinkContextTarget?>(null)
+    var pendingJsDialog by mutableStateOf<JsDialogRequest?>(null)
 
     var readerTitle by mutableStateOf("")
     var readerContent by mutableStateOf("")
@@ -102,6 +124,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
 
     init {
         syncVolatiles()
+        preloadKnownFavicons()
         refreshGapState()
     }
 
@@ -118,8 +141,19 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
     private fun syncVolatiles() {
         volatileAdblockEnabled = state.adblockEnabled
         volatileStripTracking = state.stripTrackingEnabled
+        volatileBlockAnnoyances = state.blockAnnoyances
         volatileAdguardRules = state.adguardUserRules
-        volatilePageHost = runCatching { URI(pageUrl).host.orEmpty() }.getOrDefault("")
+        volatileShieldDisabledHosts = state.shieldDisabledHosts
+        volatilePageHost = runCatching { URI(pageUrl).host.orEmpty().lowercase().removePrefix("www.") }.getOrDefault("")
+    }
+
+    private fun preloadKnownFavicons() {
+        activeFavorites.forEach { faviconCache.ensureLoaded(it.url, false) }
+        state.spaces.forEach { sp ->
+            sp.pinned.forEach { p -> p.url?.let { faviconCache.ensureLoaded(it, false) } }
+            sp.folders.forEach { f -> f.items.forEach { p -> p.url?.let { faviconCache.ensureLoaded(it, false) } } }
+        }
+        state.history.take(20).forEach { faviconCache.ensureLoaded(it.url, false) }
     }
 
     fun saveState() {
@@ -145,9 +179,66 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
             activeSpace.today.firstOrNull { it.id == state.activeTabId } ?: activeSpace.today.firstOrNull()
         }
 
+    val activeTabBlockedCount: Int
+        get() = activeTab?.id?.let { tabBlockedHosts[it]?.size } ?: 0
+
+    fun isShieldEnabledForHost(host: String): Boolean {
+        if (!state.adblockEnabled) return false
+        val h = host.lowercase().removePrefix("www.")
+        if (h.isBlank()) return true
+        return state.shieldDisabledHosts.none { h == it || h.endsWith(".$it") }
+    }
+
+    fun toggleShieldForHost(host: String) {
+        val h = host.lowercase().removePrefix("www.")
+        if (h.isBlank()) return
+        val next = if (h in state.shieldDisabledHosts) {
+            state.shieldDisabledHosts - h
+        } else {
+            state.shieldDisabledHosts + h
+        }
+        state = state.copy(shieldDisabledHosts = next)
+        saveState()
+        activeWebView?.reload()
+        toast(if (h in next) "Shields off for $h" else "Shields on for $h")
+    }
+
+    fun recordBlockedHost(tabId: String, reqHost: String) {
+        blockedCount += 1
+        val cur = tabBlockedHosts[tabId] ?: emptyList()
+        if (reqHost !in cur && cur.size < 50) {
+            tabBlockedHosts[tabId] = cur + reqHost
+        }
+    }
+
+    fun clearBlockedForTab(tabId: String) {
+        tabBlockedHosts[tabId] = emptyList()
+    }
+
+    fun captureTabThumbnail(tabId: String, webView: WebView? = webViewManager.get(tabId)) {
+        if (webView == null) return
+        val bmp = webViewManager.captureViewBitmap(webView) ?: return
+        tabThumbnails[tabId] = bmp
+    }
+
+    fun captureActiveTabThumbnail() {
+        val tab = activeTab ?: return
+        if (!tab.isStartPage) captureTabThumbnail(tab.id, activeWebView)
+    }
+
+    fun openTabSwitcher() {
+        captureActiveTabThumbnail()
+        showDrawer = true
+    }
+
+    fun openSettings(page: SettingsPage = SettingsPage.HUB) {
+        settingsPage = page
+        showSettings = true
+    }
+
     fun updateActiveUrl(url: String) {
         pageUrl = url
-        volatilePageHost = runCatching { URI(url).host.orEmpty() }.getOrDefault("")
+        volatilePageHost = runCatching { URI(url).host.orEmpty().lowercase().removePrefix("www.") }.getOrDefault("")
     }
 
     fun updateNavState(webView: WebView?) {
@@ -161,7 +252,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         statusToastActionLabel = actionLabel
         statusToastAction = action
         toastJob = viewModelScope.launch {
-            delay(if (actionLabel != null) 4000 else 2400)
+            delay(if (actionLabel != null) 4200 else 2400)
             if (statusToast == msg) {
                 statusToast = null
                 statusToastActionLabel = null
@@ -192,13 +283,18 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         var target = normalizeInputUrl(rawInput)
         if (target.isEmpty()) return
         if (state.stripTrackingEnabled) {
-            val (cleaned, count, changed) = RustCoreBridge.stripTracking(target)
+            val (cleaned, count, changed) = if (RustCoreBridge.isAvailable) {
+                RustCoreBridge.stripTracking(target)
+            } else {
+                BuiltInShields.stripTracking(target)
+            }
             if (changed) {
                 target = cleaned
                 strippedParamsCount += count
             }
         }
         val now = System.currentTimeMillis()
+        closeFindInPage()
         isSearchOverlayOpen = false
         activeTabError = null
         isBottomBarCollapsed = false
@@ -208,6 +304,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
             val idx = privateTabs.indexOfFirst { it.id == activePrivateTabId }
             if (idx >= 0) {
                 val tabId = privateTabs[idx].id
+                erroredTabIds.remove(tabId)
                 privateTabs[idx] = privateTabs[idx].copy(url = target, updatedAt = now)
                 webViewManager.get(tabId)?.loadUrl(target)
             } else {
@@ -216,6 +313,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         } else {
             val cur = activeTab
             if (cur != null) {
+                erroredTabIds.remove(cur.id)
                 updateSpace(activeSpace.id) { sp ->
                     sp.copy(
                         updatedAt = now,
@@ -226,10 +324,13 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
             } else {
                 newTab(target, false)
             }
+            faviconCache.ensureLoaded(target, false)
         }
     }
 
     fun newTab(url: String = "", priv: Boolean = isPrivateMode) {
+        captureActiveTabThumbnail()
+        closeFindInPage()
         isPrivateMode = priv
         val normalized = if (url.isBlank()) "" else normalizeInputUrl(url)
         val tab = MobileTab(
@@ -255,7 +356,35 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         updateNavState(webViewManager.get(tab.id))
     }
 
+    fun newBackgroundTab(url: String, priv: Boolean = isPrivateMode) {
+        val normalized = normalizeInputUrl(url)
+        if (normalized.isBlank()) return
+        val tab = MobileTab(
+            title = BuiltInShields.extractHost(normalized).ifBlank { normalized },
+            url = normalized,
+            mode = if (priv) TabMode.PRIVATE else TabMode.NORMAL,
+            spaceId = activeSpace.id,
+        )
+        if (priv) {
+            privateTabs.add(tab)
+        } else {
+            updateSpace(activeSpace.id) { sp -> sp.copy(today = sp.today + tab, updatedAt = tab.updatedAt) }
+        }
+        toast("Opened in background tab")
+    }
+
+    fun goHome() {
+        val startTab = activeTabs.firstOrNull { it.isStartPage }
+        if (startTab != null) {
+            selectTab(startTab)
+        } else {
+            newTab("", isPrivateMode)
+        }
+    }
+
     fun selectTab(tab: MobileTab) {
+        captureActiveTabThumbnail()
+        closeFindInPage()
         if (tab.mode == TabMode.PRIVATE) {
             isPrivateMode = true
             activePrivateTabId = tab.id
@@ -266,7 +395,6 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         }
         activeTabError = null
         isBottomBarCollapsed = false
-        findInPageVisible = false
         pageTitle = tab.title
         updateActiveUrl(tab.url)
         updateNavState(webViewManager.get(tab.id))
@@ -280,9 +408,20 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         selectTab(list[next])
     }
 
+    fun switchSpaceByDelta(delta: Int) {
+        val list = state.spaces
+        if (list.size <= 1) return
+        val idx = list.indexOfFirst { it.id == activeSpace.id }.takeIf { it >= 0 } ?: return
+        val next = (idx + delta + list.size) % list.size
+        selectSpace(list[next].id)
+    }
+
     fun closeTab(tab: MobileTab) {
         webViewManager.destroyTab(tab.id)
         tabFavicons.remove(tab.id)
+        tabThumbnails.remove(tab.id)
+        tabBlockedHosts.remove(tab.id)
+        erroredTabIds.remove(tab.id)
         desktopModeTabIds = desktopModeTabIds - tab.id
         if (activeTabError?.tabId == tab.id) activeTabError = null
 
@@ -299,6 +438,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
             saveState()
             toast("Closed ${tab.displayHost}", actionLabel = "Undo") { undoCloseTab() }
         }
+        closeFindInPage()
         pageTitle = activeTab?.title.orEmpty()
         updateActiveUrl(activeTab?.url.orEmpty())
         updateNavState(activeTab?.let { webViewManager.get(it.id) })
@@ -319,9 +459,15 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         if (tabs.isEmpty()) return
         val ids = tabs.map { it.id }
         webViewManager.destroyTabs(ids)
-        ids.forEach { tabFavicons.remove(it) }
+        ids.forEach {
+            tabFavicons.remove(it)
+            tabThumbnails.remove(it)
+            tabBlockedHosts.remove(it)
+            erroredTabIds.remove(it)
+        }
         desktopModeTabIds = desktopModeTabIds - ids.toSet()
         activeTabError = null
+        closeFindInPage()
         if (isPrivateMode) {
             privateTabs.clear()
             activePrivateTabId = null
@@ -343,6 +489,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         val wv = activeWebView ?: return
         if (wv.canGoBack()) {
             activeTabError = null
+            closeFindInPage()
             wv.goBack()
         }
     }
@@ -351,6 +498,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         val wv = activeWebView ?: return
         if (wv.canGoForward()) {
             activeTabError = null
+            closeFindInPage()
             wv.goForward()
         }
     }
@@ -362,12 +510,14 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
             isLoading = false
         } else {
             activeTabError = null
+            activeTab?.id?.let { erroredTabIds.remove(it) }
             wv.reload()
         }
     }
 
     fun retryActiveTab() {
         val err = activeTabError ?: return
+        erroredTabIds.remove(err.tabId)
         activeTabError = null
         val wv = webViewManager.get(err.tabId) ?: activeWebView
         if (err.url.isNotBlank()) wv?.loadUrl(err.url) else wv?.reload()
@@ -381,6 +531,18 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         webViewManager.setDesktopMode(tab.id, wv, enabling)
         wv.reload()
         toast(if (enabling) "Desktop site enabled" else "Mobile site restored")
+    }
+
+    fun setForceDarkWeb(enabled: Boolean) {
+        updateSettings(forceDarkWeb = enabled)
+        webViewManager.applyGlobalWebSettings(enabled, state.pageTextZoom)
+        toast(if (enabled) "Dark web pages ON" else "Dark web pages OFF")
+    }
+
+    fun setPageTextZoom(zoom: Int) {
+        val clamped = zoom.coerceIn(75, 160)
+        updateSettings(pageTextZoom = clamped)
+        webViewManager.applyGlobalWebSettings(state.forceDarkWeb, clamped)
     }
 
     fun openFindInPage() {
@@ -404,6 +566,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeFindInPage() {
+        if (!findInPageVisible && findQuery.isEmpty()) return
         findInPageVisible = false
         findQuery = ""
         findMatchIndex = 0
@@ -413,6 +576,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
 
     fun recordHistory(title: String, url: String) {
         if (isPrivateMode || url.isBlank()) return
+        if (title.equals("Webpage not available", ignoreCase = true)) return
         val latest = state.history.firstOrNull()
         if (latest != null && latest.url == url) {
             if (title.isNotBlank() && latest.title != title) {
@@ -425,6 +589,12 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         val entry = HistoryEntry(title = title.ifBlank { url }, url = url)
         state = state.copy(history = (listOf(entry) + state.history).take(300))
         saveState()
+        faviconCache.ensureLoaded(url, false)
+    }
+
+    fun deleteHistoryEntry(id: String) {
+        state = state.copy(history = state.history.filterNot { it.id == id })
+        saveState()
     }
 
     fun clearHistory() {
@@ -433,7 +603,19 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         toast("History cleared")
     }
 
+    fun recordDownload(record: DownloadRecord) {
+        state = state.copy(downloads = (listOf(record) + state.downloads).take(100))
+        saveState()
+    }
+
+    fun removeDownload(id: String) {
+        state = state.copy(downloads = state.downloads.filterNot { it.id == id })
+        saveState()
+    }
+
     fun togglePrivateMode(enabled: Boolean) {
+        captureActiveTabThumbnail()
+        closeFindInPage()
         isPrivateMode = enabled
         if (enabled && privateTabs.isEmpty()) newTab("", true)
         activeTabError = null
@@ -443,9 +625,15 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
     }
 
     fun burnPrivateSession() {
+        closeFindInPage()
         val ids = privateTabs.map { it.id }
         webViewManager.destroyTabs(ids)
-        ids.forEach { tabFavicons.remove(it) }
+        ids.forEach {
+            tabFavicons.remove(it)
+            tabThumbnails.remove(it)
+            tabBlockedHosts.remove(it)
+            erroredTabIds.remove(it)
+        }
         desktopModeTabIds = desktopModeTabIds - ids.toSet()
         privateTabs.clear()
         activePrivateTabId = null
@@ -496,6 +684,8 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
 
     fun selectSpace(spaceId: String) {
         if (state.spaces.none { it.id == spaceId }) return
+        captureActiveTabThumbnail()
+        closeFindInPage()
         isPrivateMode = false
         val sp = state.spaces.first { it.id == spaceId }
         state = state.copy(activeSpaceId = spaceId, activeTabId = sp.today.firstOrNull()?.id)
@@ -533,19 +723,26 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         toast("Deleted space ${target.name}")
     }
 
-    fun addFavoriteCurrent() {
-        val tab = activeTab ?: return
-        if (tab.url.isBlank()) return
+    fun addFavorite(title: String, rawUrl: String) {
+        val normalized = normalizeInputUrl(rawUrl)
+        if (normalized.isBlank()) return
         val profile = activeSpace.profileId
         val cur = state.favoritesByProfile[profile] ?: emptyList()
-        if (cur.any { it.url == tab.url }) {
+        if (cur.any { it.url == normalized }) {
             toast("Already in Favorites")
             return
         }
-        val fav = FavoriteItem(title = tab.title.ifBlank { tab.displayHost }, url = tab.url)
+        val fav = FavoriteItem(title = title.trim().ifBlank { BuiltInShields.extractHost(normalized) }, url = normalized)
         state = state.copy(favoritesByProfile = state.favoritesByProfile + (profile to (cur + fav)))
         saveState()
-        toast("Added to Favorites")
+        faviconCache.ensureLoaded(normalized, false)
+        toast("Added ${fav.title}")
+    }
+
+    fun addFavoriteCurrent() {
+        val tab = activeTab ?: return
+        if (tab.url.isBlank()) return
+        addFavorite(tab.title.ifBlank { tab.displayHost }, tab.url)
     }
 
     fun removeFavorite(favId: String) {
@@ -566,12 +763,57 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         updateSpace(activeSpace.id) { sp ->
             sp.copy(pinned = sp.pinned + PinnedItem(title = tab.title.ifBlank { tab.displayHost }, url = tab.url))
         }
+        faviconCache.ensureLoaded(tab.url, false)
         toast("Pinned to ${activeSpace.name}")
     }
 
     fun removePinned(pinnedId: String) {
         updateSpace(activeSpace.id) { sp -> sp.copy(pinned = sp.pinned.filterNot { it.id == pinnedId }) }
         toast("Unpinned item")
+    }
+
+    fun createBookmarkFolder(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val folder = BookmarkFolder(name = clean)
+        updateSpace(activeSpace.id) { sp -> sp.copy(folders = sp.folders + folder) }
+        toast("Created folder $clean")
+    }
+
+    fun toggleFolderExpanded(folderId: String) {
+        updateSpace(activeSpace.id) { sp ->
+            sp.copy(folders = sp.folders.map { if (it.id == folderId) it.copy(expanded = !it.expanded) else it })
+        }
+    }
+
+    fun addCurrentToFolder(folderId: String) {
+        val tab = activeTab ?: return
+        if (tab.url.isBlank()) return
+        val item = PinnedItem(title = tab.title.ifBlank { tab.displayHost }, url = tab.url)
+        updateSpace(activeSpace.id) { sp ->
+            sp.copy(
+                folders = sp.folders.map { f ->
+                    if (f.id == folderId && f.items.none { it.url == tab.url }) f.copy(items = f.items + item, expanded = true)
+                    else f
+                },
+            )
+        }
+        toast("Saved to folder")
+    }
+
+    fun deleteBookmarkFolder(folderId: String) {
+        updateSpace(activeSpace.id) { sp -> sp.copy(folders = sp.folders.filterNot { it.id == folderId }) }
+        toast("Deleted folder")
+    }
+
+    fun removeFolderItem(folderId: String, itemId: String) {
+        updateSpace(activeSpace.id) { sp ->
+            sp.copy(
+                folders = sp.folders.map { f ->
+                    if (f.id == folderId) f.copy(items = f.items.filterNot { it.id == itemId }) else f
+                },
+            )
+        }
     }
 
     fun appendAdguardRule(rule: String) {
@@ -589,22 +831,39 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
     fun updateSettings(
         adblockEnabled: Boolean = state.adblockEnabled,
         stripTrackingEnabled: Boolean = state.stripTrackingEnabled,
+        blockAnnoyances: Boolean = state.blockAnnoyances,
         adguardUserRules: String = state.adguardUserRules,
         searchEngine: SearchEngine = state.searchEngine,
         themePreference: ThemePreference = state.themePreference,
+        appLanguage: AppLanguage = state.appLanguage,
+        toolbarStyle: ToolbarStyle = state.toolbarStyle,
+        forceDarkWeb: Boolean = state.forceDarkWeb,
+        pageTextZoom: Int = state.pageTextZoom,
         syncConfig: SyncConfig = state.syncConfig,
         aiConfig: MobileAIConfig = state.aiConfig,
     ) {
         state = state.copy(
             adblockEnabled = adblockEnabled,
             stripTrackingEnabled = stripTrackingEnabled,
+            blockAnnoyances = blockAnnoyances,
             adguardUserRules = adguardUserRules,
             searchEngine = searchEngine,
             themePreference = themePreference,
+            appLanguage = appLanguage,
+            toolbarStyle = toolbarStyle,
+            forceDarkWeb = forceDarkWeb,
+            pageTextZoom = pageTextZoom,
             syncConfig = syncConfig,
             aiConfig = aiConfig,
         )
         saveState()
+    }
+
+    fun clearSiteCookies() {
+        CookieManager.getInstance().flush()
+        activeWebView?.clearCache(true)
+        activeWebView?.reload()
+        toast("Cleared cache for current session")
     }
 
     fun clearBrowsingData() {
@@ -617,6 +876,13 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
         CookieManager.getInstance().flush()
         WebStorage.getInstance().deleteAllData()
         toast("Cleared cache and cookies.")
+    }
+
+    fun translateActivePage(targetLang: String = "vi") {
+        val url = activeTab?.url ?: return
+        if (!url.startsWith("http")) return
+        val enc = URLEncoder.encode(url, "UTF-8")
+        navigate("https://translate.google.com/translate?sl=auto&tl=$targetLang&u=$enc")
     }
 
     fun extractPageText(onResult: (String) -> Unit) {
@@ -658,7 +924,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
               if (!$flag) return;
               const host = location.hostname.replace(/^www\./, '');
               const ov = document.createElement('div');
-              ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(212,196,36,0.12);';
+              ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(229,200,75,0.14);';
               document.body.appendChild(ov);
               const fn = (e) => {
                 e.preventDefault(); e.stopPropagation();
@@ -820,6 +1086,7 @@ class BrowserStore(app: Application) : AndroidViewModel(app) {
                     ),
                 )
                 saveState()
+                preloadKnownFavicons()
                 res.vaultCredentials?.let { creds ->
                     vaultCredentials = creds
                     SecurePrefsStore.save(ctx, SecurePrefsStore.KEY_VAULT_JSON, JSONArray(creds.map { it.toJson() }).toString())

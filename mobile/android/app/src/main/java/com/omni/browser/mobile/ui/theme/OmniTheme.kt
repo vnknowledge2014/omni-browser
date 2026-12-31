@@ -9,7 +9,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.omni.browser.mobile.core.AppLanguage
 import com.omni.browser.mobile.core.ThemePreference
+import com.omni.browser.mobile.ui.i18n.LocalOmniStrings
+import com.omni.browser.mobile.ui.i18n.OmniI18n
+import kotlin.math.abs
 
 @Immutable
 data class OmniPalette(
@@ -29,49 +33,49 @@ data class OmniPalette(
 )
 
 val OmniDarkPalette = OmniPalette(
-    bg = Color(0xFF0E0E11),
-    surface = Color(0xFF16161B),
-    surfaceElevated = Color(0xFF1F1F27),
-    card = Color(0xFF191920),
-    border = Color(0xFF2B2B35),
+    bg = Color(0xFF0B0B0F),
+    surface = Color(0xFF13131A),
+    surfaceElevated = Color(0xFF1C1C26),
+    card = Color(0xFF171720),
+    border = Color(0xFF282836),
     ink = Color(0xFFF4F3EE),
-    inkMuted = Color(0xFF9D9C95),
-    accent = Color(0xFFD4C424),
-    accentInk = Color(0xFF141311),
-    shield = Color(0xFFF97316),
-    success = Color(0xFF4ADE80),
+    inkMuted = Color(0xFF9796A0),
+    accent = Color(0xFFE5C84B),
+    accentInk = Color(0xFF12110E),
+    shield = Color(0xFFE5C84B),
+    success = Color(0xFF34D399),
     danger = Color(0xFFF87171),
     isDark = true,
 )
 
 val OmniLightPalette = OmniPalette(
-    bg = Color(0xFFF2F1EC),
-    surface = Color(0xFFE7E6DF),
-    surfaceElevated = Color(0xFFDCDCD4),
+    bg = Color(0xFFF7F6F2),
+    surface = Color(0xFFEFECE4),
+    surfaceElevated = Color(0xFFE5E2D8),
     card = Color(0xFFFFFFFF),
-    border = Color(0xFFCFCFC6),
-    ink = Color(0xFF181715),
-    inkMuted = Color(0xFF56554E),
-    accent = Color(0xFF685F00),
+    border = Color(0xFFDFDDD4),
+    ink = Color(0xFF161614),
+    inkMuted = Color(0xFF66645D),
+    accent = Color(0xFF8C7300),
     accentInk = Color(0xFFFFFFFF),
-    shield = Color(0xFFD97706),
-    success = Color(0xFF16A34A),
+    shield = Color(0xFF8C7300),
+    success = Color(0xFF15803D),
     danger = Color(0xFFDC2626),
     isDark = false,
 )
 
 val OmniPrivatePalette = OmniPalette(
-    bg = Color(0xFF110B1B),
-    surface = Color(0xFF1B122B),
-    surfaceElevated = Color(0xFF25193B),
-    card = Color(0xFF1D132E),
-    border = Color(0xFF382557),
+    bg = Color(0xFF100A1A),
+    surface = Color(0xFF181028),
+    surfaceElevated = Color(0xFF23183A),
+    card = Color(0xFF1C1230),
+    border = Color(0xFF352454),
     ink = Color(0xFFF5F3FF),
-    inkMuted = Color(0xFFB5A8CF),
-    accent = Color(0xFFA78BFA),
-    accentInk = Color(0xFF110B1B),
-    shield = Color(0xFFC084FC),
-    success = Color(0xFF4ADE80),
+    inkMuted = Color(0xFFB2A4CE),
+    accent = Color(0xFFB794F6),
+    accentInk = Color(0xFF100A1A),
+    shield = Color(0xFFB794F6),
+    success = Color(0xFF34D399),
     danger = Color(0xFFFB7185),
     isDark = true,
 )
@@ -96,9 +100,31 @@ fun resolveOmniPalette(
     else -> OmniLightPalette
 }
 
+private val SPACE_WASH_COLORS = listOf(
+    Color(0xFF232010), // Warm Brass tint
+    Color(0xFF101D29), // Slate Blue tint
+    Color(0xFF11221B), // Forest tint
+    Color(0xFF25161B), // Plum tint
+)
+
+fun spaceAmbientTint(spaceId: String, isPrivateMode: Boolean, isDark: Boolean): Color {
+    if (isPrivateMode) return Color(0xFF261642)
+    if (!isDark) return when {
+        spaceId == "personal" -> Color(0xFFECE6C8)
+        spaceId == "work" -> Color(0xFFDCE5EE)
+        else -> Color(0xFFE7E2D4)
+    }
+    return when (spaceId) {
+        "personal" -> Color(0xFF201D12)
+        "work" -> Color(0xFF121C26)
+        else -> SPACE_WASH_COLORS[abs(spaceId.hashCode()) % SPACE_WASH_COLORS.size]
+    }
+}
+
 @Composable
 fun OmniTheme(
     themePreference: ThemePreference,
+    appLanguage: AppLanguage = AppLanguage.AUTO,
     isPrivateMode: Boolean,
     content: @Composable () -> Unit,
 ) {
@@ -107,13 +133,14 @@ fun OmniTheme(
         isPrivateMode = isPrivateMode,
         systemDark = isSystemInDarkTheme(),
     )
+    val strings = OmniI18n.resolve(appLanguage)
 
     val colorScheme = if (palette.isDark) {
         darkColorScheme(
             primary = palette.accent,
             onPrimary = palette.accentInk,
-            secondary = palette.shield,
-            onSecondary = Color(0xFF141311),
+            secondary = palette.accent,
+            onSecondary = palette.accentInk,
             background = palette.bg,
             onBackground = palette.ink,
             surface = palette.surface,
@@ -122,14 +149,14 @@ fun OmniTheme(
             onSurfaceVariant = palette.inkMuted,
             outline = palette.border,
             error = palette.danger,
-            onError = Color(0xFF141311),
+            onError = Color(0xFF12110E),
         )
     } else {
         lightColorScheme(
             primary = palette.accent,
             onPrimary = palette.accentInk,
-            secondary = palette.shield,
-            onSecondary = Color.White,
+            secondary = palette.accent,
+            onSecondary = palette.accentInk,
             background = palette.bg,
             onBackground = palette.ink,
             surface = palette.surface,
@@ -142,7 +169,10 @@ fun OmniTheme(
         )
     }
 
-    CompositionLocalProvider(LocalOmniPalette provides palette) {
+    CompositionLocalProvider(
+        LocalOmniPalette provides palette,
+        LocalOmniStrings provides strings,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             content = content,

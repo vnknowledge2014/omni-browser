@@ -57,6 +57,7 @@ class MainActivity : FragmentActivity() {
 
             OmniTheme(
                 themePreference = store.state.themePreference,
+                appLanguage = store.state.appLanguage,
                 isPrivateMode = store.isPrivateMode,
             ) {
                 MainScreen(

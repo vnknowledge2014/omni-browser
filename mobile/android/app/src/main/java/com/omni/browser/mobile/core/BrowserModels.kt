@@ -49,16 +49,92 @@ enum class ThemePreference(val wire: String, val label: String) {
     }
 }
 
-enum class MobileAIProvider(val wire: String, val label: String) {
-    LAN_DESKTOP("lan_desktop", "Desktop LAN PQC (GAP v2.2.0)"),
-    OLLAMA_LAN("ollama_lan", "Ollama LAN"),
-    OPENAI("openai", "OpenAI Compatible"),
-    ANTHROPIC("anthropic", "Anthropic Claude"),
-    GEMINI("gemini", "Google Gemini"),
+enum class AppLanguage(val wire: String, val label: String) {
+    AUTO("auto", "Auto"),
+    EN("en", "English"),
+    VI("vi", "Tiếng Việt"),
+    ;
+
+    companion object {
+        fun fromWire(v: String?): AppLanguage =
+            entries.firstOrNull { it.wire == v } ?: AUTO
+    }
+}
+
+enum class ToolbarStyle(val wire: String, val label: String) {
+    COMPACT_PILL("compact_pill", "Compact Pill"),
+    CLASSIC_NAV("classic_nav", "Classic Nav"),
+    ;
+
+    companion object {
+        fun fromWire(v: String?): ToolbarStyle =
+            entries.firstOrNull { it.wire == v } ?: COMPACT_PILL
+    }
+}
+
+enum class SettingsPage {
+    HUB,
+    GENERAL,
+    APPEARANCE,
+    SHIELDS,
+    SYNC,
+    AI,
+    VAULT,
+    ABOUT,
+}
+
+enum class MobileAIProvider(val wire: String, val label: String, val shortLabel: String, val subtitle: String) {
+    LAN_DESKTOP("lan_desktop", "Desktop LAN PQC", "Desktop", "Paired Mac or NixOS over encrypted LAN"),
+    OLLAMA_LAN("ollama_lan", "Ollama LAN", "Ollama", "Self-hosted local model on Wi-Fi"),
+    OPENAI("openai", "OpenAI Compatible", "OpenAI", "HTTPS endpoint or gateway"),
+    ANTHROPIC("anthropic", "Anthropic Claude", "Claude", "Direct Claude Messages API"),
+    GEMINI("gemini", "Google Gemini", "Gemini", "Direct Gemini Generate API"),
     ;
 
     companion object {
         fun fromWire(v: String?): MobileAIProvider = entries.firstOrNull { it.wire == v } ?: LAN_DESKTOP
+    }
+}
+
+data class LinkContextTarget(
+    val url: String,
+    val imageUrl: String? = null,
+    val title: String = "",
+)
+
+data class DownloadRecord(
+    val id: String = UUID.randomUUID().toString(),
+    val fileName: String,
+    val url: String,
+    val mimeType: String = "",
+    val downloadId: Long = -1L,
+    val timestamp: Long = System.currentTimeMillis(),
+) {
+    val displayHost: String
+        get() = runCatching { URI(url).host.orEmpty().removePrefix("www.").ifBlank { url } }.getOrDefault(url)
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("fileName", fileName)
+        .put("url", url)
+        .put("mimeType", mimeType)
+        .put("downloadId", downloadId)
+        .put("timestamp", timestamp)
+
+    companion object {
+        fun fromJson(obj: JSONObject): DownloadRecord? {
+            val fileName = obj.optString("fileName")
+            val url = obj.optString("url")
+            if (fileName.isBlank() || url.isBlank()) return null
+            return DownloadRecord(
+                id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                fileName = fileName,
+                url = url,
+                mimeType = obj.optString("mimeType", ""),
+                downloadId = obj.optLong("downloadId", -1L),
+                timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+            )
+        }
     }
 }
 
@@ -126,6 +202,38 @@ data class PinnedItem(
             url = if (obj.has("url") && !obj.isNull("url")) obj.optString("url") else null,
             updatedAt = optTimestamp(obj),
         )
+    }
+}
+
+data class BookmarkFolder(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val items: List<PinnedItem> = emptyList(),
+    val expanded: Boolean = true,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("name", name)
+        .put("items", JSONArray(items.map { it.toJson() }))
+        .put("expanded", expanded)
+
+    companion object {
+        fun fromJson(obj: JSONObject): BookmarkFolder? {
+            val name = obj.optString("name")
+            if (name.isBlank()) return null
+            val arr = obj.optJSONArray("items") ?: JSONArray()
+            val list = buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { add(PinnedItem.fromJson(it)) }
+                }
+            }
+            return BookmarkFolder(
+                id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                name = name,
+                items = list,
+                expanded = obj.optBoolean("expanded", true),
+            )
+        }
     }
 }
 
@@ -201,6 +309,7 @@ data class MobileSpace(
     val name: String,
     val profileId: String = "default",
     val pinned: List<PinnedItem> = emptyList(),
+    val folders: List<BookmarkFolder> = emptyList(),
     val today: List<MobileTab> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
@@ -209,6 +318,7 @@ data class MobileSpace(
         .put("name", name)
         .put("profileId", profileId)
         .put("pinned", JSONArray(pinned.map { it.toJson() }))
+        .put("folders", JSONArray(folders.map { it.toJson() }))
         .put("today", JSONArray(today.map { it.toJson() }))
         .put("updatedAt", updatedAt)
 
@@ -216,10 +326,16 @@ data class MobileSpace(
         fun fromJson(obj: JSONObject): MobileSpace {
             val spaceId = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
             val pinnedArr = obj.optJSONArray("pinned") ?: JSONArray()
+            val foldersArr = obj.optJSONArray("folders") ?: JSONArray()
             val todayArr = obj.optJSONArray("today") ?: JSONArray()
             val pinnedList = buildList {
                 for (i in 0 until pinnedArr.length()) {
                     pinnedArr.optJSONObject(i)?.let { add(PinnedItem.fromJson(it)) }
+                }
+            }
+            val folderList = buildList {
+                for (i in 0 until foldersArr.length()) {
+                    foldersArr.optJSONObject(i)?.let { BookmarkFolder.fromJson(it)?.let(::add) }
                 }
             }
             val todayList = buildList {
@@ -232,6 +348,7 @@ data class MobileSpace(
                 name = obj.optString("name", "Space"),
                 profileId = obj.optString("profileId", "default"),
                 pinned = pinnedList,
+                folders = folderList,
                 today = todayList,
                 updatedAt = optTimestamp(obj),
             )
@@ -366,10 +483,17 @@ data class PersistedMobileState(
     val favoritesByProfile: Map<String, List<FavoriteItem>>,
     val adblockEnabled: Boolean = true,
     val stripTrackingEnabled: Boolean = true,
+    val blockAnnoyances: Boolean = true,
     val adguardUserRules: String = "",
+    val shieldDisabledHosts: Set<String> = emptySet(),
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val themePreference: ThemePreference = ThemePreference.DARK,
+    val appLanguage: AppLanguage = AppLanguage.AUTO,
+    val toolbarStyle: ToolbarStyle = ToolbarStyle.COMPACT_PILL,
+    val forceDarkWeb: Boolean = false,
+    val pageTextZoom: Int = 100,
     val history: List<HistoryEntry> = emptyList(),
+    val downloads: List<DownloadRecord> = emptyList(),
     val syncConfig: SyncConfig = SyncConfig(),
     val aiConfig: MobileAIConfig = MobileAIConfig(),
     val tombstones: Map<String, Long> = emptyMap(),
@@ -391,10 +515,17 @@ data class PersistedMobileState(
             .put("favoritesByProfile", favsObj)
             .put("adblockEnabled", adblockEnabled)
             .put("stripTrackingEnabled", stripTrackingEnabled)
+            .put("blockAnnoyances", blockAnnoyances)
             .put("adguardUserRules", adguardUserRules)
+            .put("shieldDisabledHosts", JSONArray(shieldDisabledHosts.toList()))
             .put("searchEngine", searchEngine.wire)
             .put("themePreference", themePreference.wire)
+            .put("appLanguage", appLanguage.wire)
+            .put("toolbarStyle", toolbarStyle.wire)
+            .put("forceDarkWeb", forceDarkWeb)
+            .put("pageTextZoom", pageTextZoom)
             .put("history", JSONArray(history.take(300).map { it.toJson() }))
+            .put("downloads", JSONArray(downloads.take(100).map { it.toJson() }))
             .put("syncConfig", syncConfig.toJson())
             .put("aiConfig", aiConfig.toJson())
             .put("tombstones", tombsObj)
@@ -409,6 +540,16 @@ data class PersistedMobileState(
                 pinned = listOf(
                     PinnedItem(id = "pin-github", title = "GitHub", url = "https://github.com"),
                     PinnedItem(id = "pin-hn", title = "Hacker News", url = "https://news.ycombinator.com"),
+                ),
+                folders = listOf(
+                    BookmarkFolder(
+                        id = "fld-reading",
+                        name = "Reading",
+                        items = listOf(
+                            PinnedItem(id = "pin-wiki", title = "Wikipedia", url = "https://en.wikipedia.org"),
+                        ),
+                        expanded = false,
+                    ),
                 ),
                 today = listOf(MobileTab(id = "tab-home", title = "Start", url = "", spaceId = "personal")),
             )
@@ -455,10 +596,25 @@ data class PersistedMobileState(
                 }
             }.ifEmpty { defaultState().favoritesByProfile }
 
+            val disabledArr = obj.optJSONArray("shieldDisabledHosts") ?: JSONArray()
+            val disabledHosts = buildSet {
+                for (i in 0 until disabledArr.length()) {
+                    val h = disabledArr.optString(i).trim().lowercase()
+                    if (h.isNotEmpty()) add(h)
+                }
+            }
+
             val histArr = obj.optJSONArray("history") ?: JSONArray()
             val history = buildList {
                 for (i in 0 until histArr.length()) {
                     histArr.optJSONObject(i)?.let { HistoryEntry.fromJson(it)?.let(::add) }
+                }
+            }
+
+            val dlArr = obj.optJSONArray("downloads") ?: JSONArray()
+            val downloads = buildList {
+                for (i in 0 until dlArr.length()) {
+                    dlArr.optJSONObject(i)?.let { DownloadRecord.fromJson(it)?.let(::add) }
                 }
             }
 
@@ -483,10 +639,17 @@ data class PersistedMobileState(
                 favoritesByProfile = favs,
                 adblockEnabled = obj.optBoolean("adblockEnabled", true),
                 stripTrackingEnabled = obj.optBoolean("stripTrackingEnabled", true),
+                blockAnnoyances = obj.optBoolean("blockAnnoyances", true),
                 adguardUserRules = obj.optString("adguardUserRules", ""),
+                shieldDisabledHosts = disabledHosts,
                 searchEngine = SearchEngine.fromWire(obj.optString("searchEngine", "")),
                 themePreference = ThemePreference.fromWire(obj.optString("themePreference", "")),
+                appLanguage = AppLanguage.fromWire(obj.optString("appLanguage", "")),
+                toolbarStyle = ToolbarStyle.fromWire(obj.optString("toolbarStyle", "")),
+                forceDarkWeb = obj.optBoolean("forceDarkWeb", false),
+                pageTextZoom = obj.optInt("pageTextZoom", 100).coerceIn(75, 160),
                 history = history,
+                downloads = downloads,
                 syncConfig = SyncConfig.fromJson(obj.optJSONObject("syncConfig")),
                 aiConfig = MobileAIConfig.fromJson(obj.optJSONObject("aiConfig")),
                 tombstones = tombs,

@@ -6,12 +6,15 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Environment
 import android.os.Message
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -22,7 +25,13 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.omni.browser.mobile.core.BrowserStore
+import com.omni.browser.mobile.core.BuiltInShields
+import com.omni.browser.mobile.core.DownloadRecord
+import com.omni.browser.mobile.core.JsDialogRequest
+import com.omni.browser.mobile.core.LinkContextTarget
 import com.omni.browser.mobile.core.MobileTab
 import com.omni.browser.mobile.core.RustCoreBridge
 import com.omni.browser.mobile.core.TabLoadError
@@ -59,6 +68,7 @@ class WebViewManager {
     ): WebView {
         pool[tab.id]?.let { existing ->
             setDesktopMode(tab.id, existing, tab.id in store.desktopModeTabIds)
+            applyAppearanceSettings(existing, store.state.forceDarkWeb, store.state.pageTextZoom)
             return existing
         }
 
@@ -67,7 +77,7 @@ class WebViewManager {
         val appCtx = context.applicationContext
         val isPrivate = tab.mode == TabMode.PRIVATE
         val webView = WebView(appCtx).apply {
-            setBackgroundColor(android.graphics.Color.parseColor(if (isPrivate) "#110B1B" else "#0E0E11"))
+            setBackgroundColor(android.graphics.Color.parseColor(if (isPrivate) "#100A1A" else "#0B0B0F"))
             defaultUserAgents[tab.id] = settings.userAgentString
             settings.apply {
                 javaScriptEnabled = true
@@ -84,11 +94,34 @@ class WebViewManager {
                 useWideViewPort = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             }
+            applyAppearanceSettings(this, store.state.forceDarkWeb, store.state.pageTextZoom)
             if (tab.id in store.desktopModeTabIds) {
                 settings.userAgentString = DESKTOP_USER_AGENT
             }
 
             addJavascriptInterface(PickerBridge(store), "OmniPicker")
+
+            // Long-press link / image context menu
+            setOnLongClickListener {
+                val res = hitTestResult
+                when (res.type) {
+                    WebView.HitTestResult.SRC_ANCHOR_TYPE,
+                    WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+                    WebView.HitTestResult.IMAGE_TYPE,
+                    -> {
+                        val extra = res.extra.orEmpty()
+                        if (extra.startsWith("http://") || extra.startsWith("https://")) {
+                            store.linkContextTarget = LinkContextTarget(
+                                url = extra,
+                                imageUrl = if (res.type == WebView.HitTestResult.IMAGE_TYPE) extra else null,
+                            )
+                            return@setOnLongClickListener true
+                        }
+                        false
+                    }
+                    else -> false
+                }
+            }
 
             setFindListener { activeMatchOrdinal, numberOfMatches, isDoneCounting ->
                 if (store.activeTab?.id == tab.id && isDoneCounting) {
@@ -100,41 +133,15 @@ class WebViewManager {
             setOnScrollChangeListener { _: View, _: Int, scrollY: Int, _: Int, oldScrollY: Int ->
                 if (store.activeTab?.id != tab.id) return@setOnScrollChangeListener
                 val delta = scrollY - oldScrollY
-                if (delta > 28 && scrollY > 96 && !store.isBottomBarCollapsed) {
+                if (delta > 32 && scrollY > 110 && !store.isBottomBarCollapsed) {
                     store.isBottomBarCollapsed = true
-                } else if ((delta < -20 || scrollY <= 24) && store.isBottomBarCollapsed) {
+                } else if ((delta < -24 || scrollY <= 24) && store.isBottomBarCollapsed) {
                     store.isBottomBarCollapsed = false
                 }
             }
 
             setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                if (url.isNullOrBlank() || url.startsWith("blob:") || url.startsWith("data:")) {
-                    store.toast("Download not supported for inline blob links.")
-                    return@setDownloadListener
-                }
-                runCatching {
-                    val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    val req = DownloadManager.Request(Uri.parse(url)).apply {
-                        setMimeType(mimeType)
-                        setTitle(fileName)
-                        setDescription("Downloading with Omni Browser")
-                        setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
-                        addRequestHeader("User-Agent", userAgent)
-                        val cookies = CookieManager.getInstance().getCookie(url)
-                        if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
-                    }
-                    val dm = appCtx.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                    dm.enqueue(req)
-                    store.toast("Downloading $fileName")
-                }.onFailure {
-                    runCatching {
-                        val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        appCtx.startActivity(fallback)
-                    }.onFailure {
-                        store.toast("Download failed.")
-                    }
-                }
+                enqueueDownload(appCtx, url, userAgent, contentDisposition, mimeType, store)
             }
 
             webChromeClient = object : WebChromeClient() {
@@ -151,6 +158,10 @@ class WebViewManager {
                 override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
                     if (icon != null) {
                         store.tabFavicons[tab.id] = icon
+                        val host = view?.url.orEmpty()
+                        if (!isPrivate && host.isNotBlank()) {
+                            store.faviconCache.put(host, icon)
+                        }
                     }
                 }
 
@@ -165,6 +176,28 @@ class WebViewManager {
                     store.fullscreenCustomViewCallback?.onCustomViewHidden()
                     store.fullscreenCustomView = null
                     store.fullscreenCustomViewCallback = null
+                }
+
+                override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                    if (result == null) return false
+                    store.pendingJsDialog = JsDialogRequest(
+                        origin = BuiltInShields.extractHost(url.orEmpty()).ifBlank { "Webpage" },
+                        message = message.orEmpty(),
+                        isConfirm = false,
+                        result = result,
+                    )
+                    return true
+                }
+
+                override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                    if (result == null) return false
+                    store.pendingJsDialog = JsDialogRequest(
+                        origin = BuiltInShields.extractHost(url.orEmpty()).ifBlank { "Webpage" },
+                        message = message.orEmpty(),
+                        isConfirm = true,
+                        result = result,
+                    )
+                    return true
                 }
 
                 override fun onCreateWindow(
@@ -201,14 +234,14 @@ class WebViewManager {
 
                 override fun onPermissionRequest(request: PermissionRequest?) {
                     if (request == null) return
-                    post {
-                        store.pendingWebPermission = request
-                    }
+                    post { store.pendingWebPermission = request }
                 }
             }
 
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    store.erroredTabIds.remove(tab.id)
+                    store.clearBlockedForTab(tab.id)
                     if (store.activeTab?.id == tab.id) {
                         store.isLoading = true
                         store.activeTabError = null
@@ -221,7 +254,11 @@ class WebViewManager {
                     val reqUrl = request?.url?.toString() ?: return false
                     if (reqUrl.startsWith("http://") || reqUrl.startsWith("https://")) {
                         if (store.volatileStripTracking && request.isForMainFrame) {
-                            val (cleaned, count, changed) = RustCoreBridge.stripTracking(reqUrl)
+                            val (cleaned, count, changed) = if (RustCoreBridge.isAvailable) {
+                                RustCoreBridge.stripTracking(reqUrl)
+                            } else {
+                                BuiltInShields.stripTracking(reqUrl)
+                            }
                             if (changed) {
                                 view?.post { store.strippedParamsCount += count }
                                 view?.loadUrl(cleaned)
@@ -235,33 +272,54 @@ class WebViewManager {
 
                 override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                     if (!store.volatileAdblockEnabled || request == null || request.isForMainFrame) return null
+                    val pageHost = store.volatilePageHost
+                    if (pageHost.isNotBlank() && isHostDisabled(pageHost, store.volatileShieldDisabledHosts)) {
+                        return null
+                    }
                     val reqUrl = request.url?.toString() ?: return null
-                    val blocked = RustCoreBridge.shouldBlockRequest(
+                    val blocked = (RustCoreBridge.isAvailable && RustCoreBridge.shouldBlockRequest(
                         url = reqUrl,
-                        pageHost = store.volatilePageHost,
+                        pageHost = pageHost,
+                        userRules = store.volatileAdguardRules,
+                        enabledBuiltin = true,
+                    )) || BuiltInShields.shouldBlockRequest(
+                        url = reqUrl,
+                        pageHost = pageHost,
                         userRules = store.volatileAdguardRules,
                         enabledBuiltin = true,
                     )
                     if (blocked) {
-                        view?.post { store.blockedCount += 1 }
+                        val reqHost = BuiltInShields.extractHost(reqUrl).ifBlank { "tracker" }
+                        view?.post { store.recordBlockedHost(tab.id, reqHost) }
                         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                     }
                     return null
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    val failed = tab.id in store.erroredTabIds
                     if (store.activeTab?.id == tab.id) {
                         store.isLoading = false
                         store.updateNavState(view)
                     }
-                    store.updateTabMeta(tab.id, view?.title.orEmpty(), url.orEmpty())
-                    if (!isPrivate && !url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
-                        store.recordHistory(view?.title.orEmpty().ifBlank { url }, url)
+                    if (!failed) {
+                        store.updateTabMeta(tab.id, view?.title.orEmpty(), url.orEmpty())
+                        if (!isPrivate && !url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                            store.recordHistory(view?.title.orEmpty().ifBlank { url }, url)
+                        }
                     }
-                    if (store.volatileAdblockEnabled && !url.isNullOrBlank()) {
-                        val host = runCatching { URI(url).host.orEmpty() }.getOrDefault("")
-                        if (host.isNotBlank()) {
-                            val css = RustCoreBridge.cosmeticCss(store.volatileAdguardRules, host)
+                    if (!failed && store.volatileAdblockEnabled && !url.isNullOrBlank()) {
+                        val host = runCatching { URI(url).host.orEmpty().lowercase().removePrefix("www.") }.getOrDefault("")
+                        if (host.isNotBlank() && !isHostDisabled(host, store.volatileShieldDisabledHosts)) {
+                            val rustCss = if (RustCoreBridge.isAvailable) {
+                                RustCoreBridge.cosmeticCss(store.volatileAdguardRules, host)
+                            } else ""
+                            val builtinCss = BuiltInShields.cosmeticCss(
+                                store.volatileAdguardRules,
+                                host,
+                                blockAnnoyances = store.volatileBlockAnnoyances,
+                            )
+                            val css = listOf(rustCss, builtinCss).filter { it.isNotBlank() }.joinToString("\n")
                             if (css.isNotBlank()) {
                                 val escaped = css.replace("\\", "\\\\").replace("`", "\\`")
                                 val js = """
@@ -275,6 +333,9 @@ class WebViewManager {
                                 view?.evaluateJavascript(js, null)
                             }
                         }
+                    }
+                    if (!failed && view != null) {
+                        view.postDelayed({ store.captureTabThumbnail(tab.id, view) }, 280L)
                     }
                 }
 
@@ -293,6 +354,7 @@ class WebViewManager {
                     if (request?.isForMainFrame != true || error == null) return
                     val desc = error.description?.toString().orEmpty()
                     if (desc.contains("ERR_ABORTED", ignoreCase = true)) return
+                    store.erroredTabIds.add(tab.id)
                     if (store.activeTab?.id == tab.id) {
                         store.isLoading = false
                         store.activeTabError = TabLoadError(
@@ -309,12 +371,92 @@ class WebViewManager {
         return webView
     }
 
+    fun applyGlobalWebSettings(forceDark: Boolean, textZoom: Int) {
+        pool.values.forEach { wv ->
+            applyAppearanceSettings(wv, forceDark, textZoom)
+        }
+    }
+
+    private fun applyAppearanceSettings(webView: WebView, forceDark: Boolean, textZoom: Int) {
+        if (webView.settings.textZoom != textZoom) {
+            webView.settings.textZoom = textZoom.coerceIn(75, 160)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, forceDark) }
+        }
+    }
+
+    fun captureThumbnail(tabId: String): Bitmap? {
+        val wv = pool[tabId] ?: return null
+        return captureViewBitmap(wv)
+    }
+
+    fun captureViewBitmap(webView: WebView): Bitmap? = runCatching {
+        val w = webView.width
+        val h = webView.height
+        if (w <= 0 || h <= 0) return null
+        val targetW = 360
+        val targetH = ((h.toFloat() / w.toFloat()) * targetW).toInt().coerceIn(220, 560)
+        val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+        val canvas = Canvas(bmp)
+        val scale = targetW.toFloat() / w.toFloat()
+        canvas.scale(scale, scale)
+        canvas.translate(-webView.scrollX.toFloat(), -webView.scrollY.toFloat())
+        webView.draw(canvas)
+        bmp
+    }.getOrNull()
+
     fun setDesktopMode(tabId: String, webView: WebView, enabled: Boolean) {
         val targetUa = if (enabled) DESKTOP_USER_AGENT else (defaultUserAgents[tabId] ?: webView.settings.userAgentString)
         if (webView.settings.userAgentString != targetUa) {
             webView.settings.userAgentString = targetUa
             webView.settings.useWideViewPort = true
             webView.settings.loadWithOverviewMode = true
+        }
+    }
+
+    fun enqueueDownload(
+        context: Context,
+        url: String?,
+        userAgent: String = "",
+        contentDisposition: String? = null,
+        mimeType: String? = null,
+        store: BrowserStore,
+    ) {
+        if (url.isNullOrBlank() || url.startsWith("blob:") || url.startsWith("data:")) {
+            store.toast("Download not supported for inline blob links.")
+            return
+        }
+        runCatching {
+            val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            val req = DownloadManager.Request(Uri.parse(url)).apply {
+                if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
+                setTitle(fileName)
+                setDescription("Omni Browser")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                if (userAgent.isNotBlank()) addRequestHeader("User-Agent", userAgent)
+                val cookies = CookieManager.getInstance().getCookie(url)
+                if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
+            }
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val downloadId = dm.enqueue(req)
+            store.recordDownload(
+                DownloadRecord(
+                    fileName = fileName,
+                    url = url,
+                    mimeType = mimeType.orEmpty(),
+                    downloadId = downloadId,
+                ),
+            )
+            store.toast("Downloading $fileName")
+        }.onFailure {
+            runCatching {
+                val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(fallback)
+            }.onFailure {
+                store.toast("Download failed.")
+            }
         }
     }
 
@@ -332,7 +474,7 @@ class WebViewManager {
     fun destroyTab(tabId: String) {
         defaultUserAgents.remove(tabId)
         pool.remove(tabId)?.let { wv ->
-            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            (wv.parent as? ViewGroup)?.removeView(wv)
             wv.stopLoading()
             wv.destroy()
         }
@@ -347,10 +489,15 @@ class WebViewManager {
         pool.clear()
         defaultUserAgents.clear()
         all.forEach { wv ->
-            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            (wv.parent as? ViewGroup)?.removeView(wv)
             wv.stopLoading()
             wv.destroy()
         }
+    }
+
+    private fun isHostDisabled(host: String, disabledSet: Set<String>): Boolean {
+        val h = host.lowercase().removePrefix("www.")
+        return disabledSet.any { h == it || h.endsWith(".$it") }
     }
 
     private fun evictIfNeeded(keepTabId: String) {

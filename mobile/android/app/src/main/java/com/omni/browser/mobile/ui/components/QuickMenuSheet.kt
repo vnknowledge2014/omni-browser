@@ -1,13 +1,11 @@
 package com.omni.browser.mobile.ui.components
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,265 +15,331 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.FindInPage
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddToHomeScreen
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DesktopMac
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omni.browser.mobile.core.BrowserStore
+import com.omni.browser.mobile.ui.i18n.OmniI18n
 import com.omni.browser.mobile.ui.theme.OmniTheme
 
+private data class MenuGridAction(
+    val icon: ImageVector,
+    val label: String,
+    val active: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
 @Composable
-fun QuickMenuSheet(store: BrowserStore) {
+fun QuickMenuSheet(
+    store: BrowserStore,
+    onPrintPage: () -> Unit,
+    onAddToHome: () -> Unit,
+) {
     val p = OmniTheme.palette
+    val s = OmniI18n.strings
     val ctx = LocalContext.current
     val tab = store.activeTab
     val isWeb = tab != null && !tab.isStartPage
-    val isDesktop = tab != null && tab.id in store.desktopModeTabIds
+    val isFav = isWeb && store.activeFavorites.any { it.url == tab?.url }
+    val isDesktop = tab?.id?.let { it in store.desktopModeTabIds } == true
+
+    val actions = listOf(
+        MenuGridAction(Icons.Rounded.Add, s.newTab) {
+            store.showQuickMenu = false
+            store.newTab("", store.isPrivateMode)
+        },
+        MenuGridAction(Icons.Rounded.VisibilityOff, s.privateTabs, active = store.isPrivateMode) {
+            store.showQuickMenu = false
+            store.togglePrivateMode(!store.isPrivateMode)
+        },
+        MenuGridAction(Icons.Rounded.MenuBook, s.readerMode, enabled = isWeb) {
+            store.showQuickMenu = false
+            store.openReaderMode()
+        },
+        MenuGridAction(Icons.Rounded.FindInPage, s.findInPage, enabled = isWeb) {
+            store.showQuickMenu = false
+            store.openFindInPage()
+        },
+        MenuGridAction(Icons.Rounded.Translate, s.translate, enabled = isWeb) {
+            store.showQuickMenu = false
+            store.translateActivePage(if (s.isVi) "vi" else "en")
+        },
+        MenuGridAction(Icons.Rounded.DesktopMac, s.desktopSite, active = isDesktop, enabled = isWeb) {
+            store.showQuickMenu = false
+            store.toggleDesktopMode()
+        },
+        MenuGridAction(Icons.Rounded.Bookmarks, s.bookmarks) {
+            store.showQuickMenu = false
+            store.showBookmarksSheet = true
+        },
+        MenuGridAction(Icons.Rounded.History, s.history) {
+            store.showQuickMenu = false
+            store.showHistorySheet = true
+        },
+        MenuGridAction(Icons.Rounded.Download, s.downloads) {
+            store.showQuickMenu = false
+            store.showDownloadsSheet = true
+        },
+        MenuGridAction(Icons.Rounded.DarkMode, s.forceDark, active = store.state.forceDarkWeb) {
+            store.setForceDarkWeb(!store.state.forceDarkWeb)
+        },
+        MenuGridAction(Icons.Rounded.Shield, s.blockElement, active = store.elementPickerActive, enabled = isWeb) {
+            store.showQuickMenu = false
+            store.toggleElementPicker()
+        },
+        MenuGridAction(Icons.Rounded.PushPin, s.pinned, enabled = isWeb) {
+            store.showQuickMenu = false
+            store.pinCurrent()
+        },
+        MenuGridAction(Icons.Rounded.PictureAsPdf, s.printPdf, enabled = isWeb) {
+            store.showQuickMenu = false
+            onPrintPage()
+        },
+        MenuGridAction(Icons.Rounded.AddToHomeScreen, s.addToHome, enabled = isWeb) {
+            store.showQuickMenu = false
+            onAddToHome()
+        },
+        MenuGridAction(Icons.Rounded.QrCodeScanner, s.lanPair) {
+            store.showQuickMenu = false
+            store.showLanPairing = true
+        },
+        MenuGridAction(Icons.Rounded.Settings, s.settings) {
+            store.showQuickMenu = false
+            store.openSettings()
+        },
+    )
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Top 5-icon browser action strip
+        // Page Header
+        if (isWeb && tab != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(p.card)
+                    .border(1.dp, p.border, RoundedCornerShape(14.dp))
+                    .clickable {
+                        store.showQuickMenu = false
+                        store.showSiteInfoSheet = true
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                FaviconBadge(
+                    url = tab.url,
+                    label = tab.title.ifBlank { tab.displayHost },
+                    faviconCache = store.faviconCache,
+                    isPrivateMode = store.isPrivateMode,
+                    directBitmap = store.tabFavicons[tab.id],
+                    size = 32.dp,
+                    cornerRadius = 8.dp,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = store.pageTitle.ifBlank { tab.displayHost },
+                        color = p.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = tab.displayHost,
+                        color = p.inkMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (store.activeTabBlockedCount > 0) {
+                    Text(
+                        text = "${store.activeTabBlockedCount} blocked",
+                        color = p.accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(p.accent.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+
+        // 5-Icon Navigation Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(p.card)
                 .border(1.dp, p.border, RoundedCornerShape(14.dp))
-                .padding(vertical = 8.dp),
+                .padding(vertical = 8.dp, horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            StripAction(
-                icon = Icons.AutoMirrored.Filled.ArrowForward,
-                label = "Forward",
-                enabled = store.canGoForward,
-                onClick = {
-                    store.showQuickMenu = false
-                    store.goForward()
-                },
-            )
-            StripAction(
-                icon = Icons.Filled.Refresh,
-                label = if (store.isLoading) "Stop" else "Reload",
+            NavIconPill(Icons.AutoMirrored.Rounded.ArrowBack, s.back, enabled = store.canGoBack) {
+                store.goBack()
+                store.showQuickMenu = false
+            }
+            NavIconPill(Icons.AutoMirrored.Rounded.ArrowForward, s.forward, enabled = store.canGoForward) {
+                store.goForward()
+                store.showQuickMenu = false
+            }
+            NavIconPill(
+                icon = if (store.isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                label = if (store.isLoading) s.stop else s.reload,
                 enabled = isWeb,
-                onClick = {
-                    store.showQuickMenu = false
-                    store.reloadOrStop()
-                },
-            )
-            StripAction(
-                icon = Icons.Filled.Share,
-                label = "Share",
-                enabled = isWeb,
-                onClick = {
-                    store.showQuickMenu = false
-                    val url = tab?.url ?: return@StripAction
-                    val intent = Intent(Intent.ACTION_SEND).apply {
+            ) {
+                store.reloadOrStop()
+                store.showQuickMenu = false
+            }
+            NavIconPill(Icons.Rounded.Share, s.share, enabled = isWeb) {
+                store.showQuickMenu = false
+                val u = store.pageUrl.ifBlank { tab?.url.orEmpty() }
+                if (u.isNotBlank()) {
+                    val share = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, url)
-                        putExtra(Intent.EXTRA_SUBJECT, tab.title)
+                        putExtra(Intent.EXTRA_TEXT, u)
                     }
-                    ctx.startActivity(Intent.createChooser(intent, "Share link"))
-                },
-            )
-            StripAction(
-                icon = Icons.Filled.ContentCopy,
-                label = "Copy",
-                enabled = isWeb,
-                onClick = {
-                    store.showQuickMenu = false
-                    val url = tab?.url ?: return@StripAction
-                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("url", url))
-                    store.toast("Copied link")
-                },
-            )
-            StripAction(
-                icon = Icons.Filled.Star,
-                label = "Favorite",
-                enabled = isWeb && !store.isPrivateMode,
-                onClick = {
-                    store.showQuickMenu = false
-                    store.addFavoriteCurrent()
-                },
-            )
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 2-column action grid
-        val actions = listOf(
-            MenuAction(
-                title = "Reader Mode",
-                subtitle = "Clean article view",
-                icon = Icons.Filled.MenuBook,
-                enabled = isWeb,
-                onClick = { store.showQuickMenu = false; store.openReaderMode() },
-            ),
-            MenuAction(
-                title = if (isDesktop) "Desktop: ON" else "Desktop Site",
-                subtitle = if (isDesktop) "Tap for mobile UA" else "Request desktop UA",
-                icon = Icons.Filled.DesktopWindows,
-                enabled = isWeb,
-                tint = if (isDesktop) p.accent else p.ink,
-                onClick = { store.showQuickMenu = false; store.toggleDesktopMode() },
-            ),
-            MenuAction(
-                title = "Find in Page",
-                subtitle = "Search text on page",
-                icon = Icons.Filled.FindInPage,
-                enabled = isWeb,
-                onClick = { store.showQuickMenu = false; store.openFindInPage() },
-            ),
-            MenuAction(
-                title = "Pin to Space",
-                subtitle = store.activeSpace.name,
-                icon = Icons.Filled.PushPin,
-                enabled = isWeb && !store.isPrivateMode,
-                onClick = { store.showQuickMenu = false; store.pinCurrent() },
-            ),
-            MenuAction(
-                title = "Block Element",
-                subtitle = "${store.blockedCount} blocked",
-                icon = Icons.Filled.Shield,
-                enabled = isWeb,
-                tint = p.shield,
-                onClick = { store.showQuickMenu = false; store.toggleElementPicker() },
-            ),
-            MenuAction(
-                title = "History",
-                subtitle = "${store.state.history.size} visited",
-                icon = Icons.Filled.History,
-                enabled = true,
-                onClick = { store.showQuickMenu = false; store.showHistorySheet = true },
-            ),
-            MenuAction(
-                title = "LAN PQC Pair",
-                subtitle = if (store.gapPeers.isEmpty()) "Scan desktop QR" else "${store.gapPeers.size} peer linked",
-                icon = Icons.Filled.QrCodeScanner,
-                enabled = true,
-                tint = if (store.gapPeers.isNotEmpty()) p.success else p.ink,
-                onClick = { store.showQuickMenu = false; store.showLanPairing = true },
-            ),
-            MenuAction(
-                title = "Settings",
-                subtitle = "Theme, Search, Sync",
-                icon = Icons.Filled.Settings,
-                enabled = true,
-                onClick = { store.showQuickMenu = false; store.showSettings = true },
-            ),
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions.chunked(2).forEach { pair ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    pair.forEach { act ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.card)
-                                .border(1.dp, p.border, RoundedCornerShape(12.dp))
-                                .alpha(if (act.enabled) 1f else 0.42f)
-                                .clickable(enabled = act.enabled, onClick = act.onClick)
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
-                        ) {
-                            Icon(
-                                imageVector = act.icon,
-                                contentDescription = null,
-                                tint = act.tint ?: p.ink,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = act.title,
-                                    color = p.ink,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = act.subtitle,
-                                    color = p.inkMuted,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+                    ctx.startActivity(Intent.createChooser(share, s.share))
                 }
+            }
+            NavIconPill(
+                icon = if (isFav) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                label = s.favorite,
+                active = isFav,
+                enabled = isWeb,
+            ) {
+                if (isFav) {
+                    store.activeFavorites.firstOrNull { it.url == tab?.url }?.let { store.removeFavorite(it.id) }
+                } else {
+                    store.addFavoriteCurrent()
+                }
+                store.showQuickMenu = false
             }
         }
 
-        Spacer(Modifier.height(14.dp))
-        HorizontalDivider(color = p.border, thickness = 0.5.dp)
-        Spacer(Modifier.height(8.dp))
+        // 4-Column Compact Action Grid
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            actions.chunked(4).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { act ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (act.active) p.accent.copy(alpha = 0.16f) else p.card)
+                                .border(1.dp, if (act.active) p.accent else p.border, RoundedCornerShape(14.dp))
+                                .clickable(enabled = act.enabled) { act.onClick() }
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                        ) {
+                            Icon(
+                                imageVector = act.icon,
+                                contentDescription = act.label,
+                                tint = when {
+                                    !act.enabled -> p.inkMuted.copy(alpha = 0.35f)
+                                    act.active -> p.accent
+                                    else -> p.ink
+                                },
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = act.label,
+                                color = when {
+                                    !act.enabled -> p.inkMuted.copy(alpha = 0.35f)
+                                    act.active -> p.accent
+                                    else -> p.ink
+                                },
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
     }
 }
 
-private data class MenuAction(
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val enabled: Boolean,
-    val tint: Color? = null,
-    val onClick: () -> Unit,
-)
-
 @Composable
-private fun StripAction(
+private fun NavIconPill(
     icon: ImageVector,
     label: String,
-    enabled: Boolean,
+    active: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val p = OmniTheme.palette
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Box(
         modifier = Modifier
-            .alpha(if (enabled) 1f else 0.35f)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (active) p.accent.copy(alpha = 0.16f) else p.surfaceElevated)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(imageVector = icon, contentDescription = label, tint = p.ink, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(text = label, color = p.inkMuted, fontSize = 11.sp)
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = when {
+                !enabled -> p.inkMuted.copy(alpha = 0.3f)
+                active -> p.accent
+                else -> p.ink
+            },
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
