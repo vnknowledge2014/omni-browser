@@ -56,10 +56,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omni.browser.mobile.R
 import com.omni.browser.mobile.core.BrowserStore
 import com.omni.browser.mobile.core.MobileTab
 import com.omni.browser.mobile.core.TabMode
@@ -352,12 +354,23 @@ private fun TabPreviewCard(
                 .padding(start = 8.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
         ) {
             if (tab.isStartPage) {
-                Icon(
-                    imageVector = if (tab.mode == TabMode.PRIVATE) Icons.Rounded.VisibilityOff else Icons.Rounded.Shield,
-                    contentDescription = null,
-                    tint = p.accent,
-                    modifier = Modifier.size(16.dp),
-                )
+                if (tab.mode == TabMode.PRIVATE) {
+                    Icon(
+                        imageVector = Icons.Rounded.VisibilityOff,
+                        contentDescription = null,
+                        tint = p.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(R.drawable.omni_brand_mark),
+                        contentDescription = "Omni Browser",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                    )
+                }
             } else {
                 FaviconBadge(
                     url = tab.url,
@@ -400,13 +413,24 @@ private fun TabPreviewCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (tab.isStartPage) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(
-                        imageVector = if (tab.mode == TabMode.PRIVATE) Icons.Rounded.VisibilityOff else Icons.Rounded.Shield,
-                        contentDescription = null,
-                        tint = p.accent.copy(alpha = 0.7f),
-                        modifier = Modifier.size(30.dp),
-                    )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tab.mode == TabMode.PRIVATE) {
+                        Icon(
+                            imageVector = Icons.Rounded.VisibilityOff,
+                            contentDescription = null,
+                            tint = p.accent.copy(alpha = 0.7f),
+                            modifier = Modifier.size(30.dp),
+                        )
+                    } else {
+                        Image(
+                            painter = painterResource(R.drawable.omni_brand_mark),
+                            contentDescription = "Omni Browser",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
+                    }
                     Text(
                         text = if (tab.mode == TabMode.PRIVATE) "Private" else "Omni Start",
                         color = p.inkMuted,

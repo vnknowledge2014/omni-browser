@@ -122,6 +122,18 @@ EOF
 grep -q 'Name "Omni Browser"' "${NSIS_CONFIG}"
 grep -q 'UpgradeCode="78B0E8FA-D3B9-459E-97FB-355D508B5349"' "${WIX_CONFIG}"
 
+if [[ -f "${ROOT_DIR}/app/assets/omni-icon-master.png" ]] && python3 -c "from PIL import Image" >/dev/null 2>&1; then
+  python3 - "${ROOT_DIR}/app/assets/omni-icon-master.png" "${TOOLS_WIN}/app.ico" <<'PY'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGBA")
+bbox = im.split()[3].point(lambda a: 255 if a > 12 else 0).getbbox()
+if bbox:
+    im = im.crop(bbox)
+im.save(sys.argv[2], format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+PY
+fi
+
 if [[ "${VALIDATE_ONLY}" -eq 1 ]]; then
   echo "[COMPLETE] Validation mode passed; NSIS & WiX definitions valid (EXIT 0)."
   exit 0

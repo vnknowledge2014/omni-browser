@@ -2,6 +2,7 @@ package com.omni.browser.mobile.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,11 +61,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omni.browser.mobile.R
 import com.omni.browser.mobile.core.BrowserStore
 import com.omni.browser.mobile.core.FavoriteItem
 import com.omni.browser.mobile.core.PinnedItem
@@ -133,19 +137,30 @@ fun StartPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(p.accent.copy(alpha = if (p.isDark) 0.16f else 0.14f))
-                                .border(1.dp, p.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (store.isPrivateMode) Icons.Rounded.VisibilityOff else Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = p.accent,
-                                modifier = Modifier.size(20.dp),
+                        if (store.isPrivateMode) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(p.accent.copy(alpha = if (p.isDark) 0.16f else 0.14f))
+                                    .border(1.dp, p.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = p.accent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        } else {
+                            Image(
+                                painter = painterResource(R.drawable.omni_brand_mark),
+                                contentDescription = "Omni Browser",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp)),
                             )
                         }
                         Spacer(Modifier.width(12.dp))
