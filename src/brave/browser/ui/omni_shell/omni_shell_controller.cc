@@ -41,6 +41,8 @@
 #include "chrome/browser/devtools/devtools_window.h"
 #include "chrome/browser/platform_util.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/resource_coordinator/lifecycle_unit_state.mojom.h"
+#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
 #include "chrome/browser/ui/browser.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
@@ -3063,16 +3065,28 @@ void OmniShellController::OnTabStripModelChanged(
       DetachWebContentsFromSplitPaneViews(removed.contents);
     }
   } else if (change.type() == TabStripModelChange::kReplaced) {
-    if (content::WebContents* old_wc = change.GetReplace()->old_contents.get()) {
+    content::WebContents* old_wc = change.GetReplace()->old_contents.get();
+    content::WebContents* new_wc = change.GetReplace()->new_contents.get();
+    std::string transferred_tid;
+    bool was_announced = false;
+    if (old_wc) {
       if (auto* helper = OmniTabHelper::FromWebContents(old_wc);
           helper && !helper->omni_tab_id().empty()) {
-        const std::string& tid = helper->omni_tab_id();
-        restored_tab_state_ids_.erase(tid);
-        reader_mode_tabs_.erase(tid);
-        mobile_lite_tabs_.erase(tid);
+        transferred_tid = helper->omni_tab_id();
+        was_announced = helper->announced_to_shell();
+        restored_tab_state_ids_.erase(transferred_tid);
+        reader_mode_tabs_.erase(transferred_tid);
+        mobile_lite_tabs_.erase(transferred_tid);
+      }
+      DetachWebContentsFromSplitPaneViews(old_wc);
+    }
+    if (new_wc && !transferred_tid.empty()) {
+      OmniTabHelper::CreateForWebContents(new_wc);
+      if (auto* new_helper = OmniTabHelper::FromWebContents(new_wc)) {
+        new_helper->SetOmniTabId(transferred_tid);
+        new_helper->set_announced_to_shell(was_announced);
       }
     }
-    DetachWebContentsFromSplitPaneViews(change.GetReplace()->old_contents);
   }
   if (selection.active_tab_changed() && selection.old_contents) {
     if (auto* old_helper =
@@ -3504,6 +3518,10 @@ void OmniShellController::SyncViewport(const base::DictValue& layout_spec) {
       if (pd->FindBool("hibernated").value_or(false) ||
           pd->FindBool("isStudio").value_or(false)) {
         continue;
+      }
+      if (wc->WasDiscarded()) {
+        wc->GetController().SetNeedsReload();
+        wc->GetController().LoadIfNecessary();
       }
       if (tsm) {
         int idx = tsm->GetIndexOfWebContents(wc);
@@ -4073,6 +4091,33 @@ OmniShellController::GetAllOpenTabWebContents() const {
   return list;
 }
 
+namespace {
+
+bool DiscardWebContentsSafely(content::WebContents* wc,
+                              TabStripModel* tsm,
+                              bool allow_close_fallback) {
+  if (!wc) return false;
+  if (wc->WasDiscarded()) return true;
+  if (auto* lifecycle_unit =
+          resource_coordinator::TabLifecycleUnitExternal::FromWebContents(wc)) {
+    if (lifecycle_unit->DiscardTab(
+            ::mojom::LifecycleUnitDiscardReason::EXTERNAL)) {
+      return true;
+    }
+  }
+  if (allow_close_fallback && tsm) {
+    int idx = tsm->GetIndexOfWebContents(wc);
+    if (idx != TabStripModel::kNoTab && idx != tsm->active_index() &&
+        tsm->count() > 1) {
+      tsm->CloseWebContentsAt(idx, TabCloseTypes::CLOSE_NONE);
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 base::DictValue OmniShellController::HandleTabAction(
     const base::DictValue& payload) {
   base::DictValue res;
@@ -4182,8 +4227,13 @@ base::DictValue OmniShellController::HandleTabAction(
       reader_mode_tabs_.erase(tab_id);
       mobile_lite_tabs_.erase(tab_id);
     }
-    wc->Discard(base::DoNothing());
-    res.Set("ok", true);
+    DetachWebContentsFromSplitPaneViews(wc);
+    TabStripModel* tsm = browser_view_ && browser_view_->browser()
+                             ? browser_view_->browser()->GetTabStripModel()
+                             : nullptr;
+    const bool discarded = DiscardWebContentsSafely(
+        wc, tsm, /*allow_close_fallback=*/tab_id != "peek_active");
+    res.Set("ok", discarded);
   } else if (action == "find" || action == "find-prev") {
     std::string q =
         payload.FindString("value") ? *payload.FindString("value") : "";
@@ -4940,17 +4990,21 @@ base::DictValue OmniShellController::HibernateInactiveTabs() {
       if (i == active) continue;
       content::WebContents* wc = tsm->GetWebContentsAt(i);
       if (wc && !wc->WasDiscarded()) {
-        wc->Discard(base::DoNothing());
+        std::string hid;
         if (auto* helper = OmniTabHelper::FromWebContents(wc)) {
-          if (!helper->omni_tab_id().empty()) {
-            const std::string& hid = helper->omni_tab_id();
+          hid = helper->omni_tab_id();
+        }
+        DetachWebContentsFromSplitPaneViews(wc);
+        if (DiscardWebContentsSafely(wc, tsm,
+                                     /*allow_close_fallback=*/false)) {
+          if (!hid.empty()) {
             restored_tab_state_ids_.erase(hid);
             reader_mode_tabs_.erase(hid);
             mobile_lite_tabs_.erase(hid);
             ids.Append(hid);
           }
+          hibernated++;
         }
-        hibernated++;
       }
     }
   }
