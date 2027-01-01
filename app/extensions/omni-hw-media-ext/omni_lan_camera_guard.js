@@ -77,9 +77,10 @@
   let nativeCurrentTimeDesc = null;
 
   let publicMarker = Object.freeze({
-    version: '2.2.0',
+    version: '2.3.0',
     active: false,
     standby: true,
+    hevcBridgeEnabled: true,
   });
 
   try {
@@ -647,13 +648,14 @@
     guardActive = true;
     activationReason = reason || 'detected';
     publicMarker = Object.freeze({
-      version: '2.2.0',
+      version: '2.3.0',
       active: true,
       standby: false,
       reason: activationReason,
       keepAliveEnabled: true,
       safeRemoveEnabled: true,
       antiLivelockEnabled: true,
+      hevcBridgeEnabled: true,
     });
 
     if (detectObserver) {
@@ -718,7 +720,706 @@
     }, 350);
   }
 
+  // Intercept go2rtc MSE WebSocket handshakes when native HEVC decoding is unavailable
+  // (e.g. Haswell / Chromium Linux builds without ff_hevc_decoder). H.264/VP9/AV1 streams
+  // pass through untouched with zero overhead.
+  const activeHevcSessions = new Set();
+  let hevcBridgeInstalled = false;
+  let hevcSessionSeq = 0;
+
+  function installGo2RtcHevcBridge() {
+    if (hevcBridgeInstalled) return;
+    hevcBridgeInstalled = true;
+    const NativeWebSocket = window.WebSocket;
+    if (typeof NativeWebSocket !== 'function') return;
+
+    let nativeHevcSupported = false;
+    try {
+      nativeHevcSupported =
+        typeof MediaSource === 'function' &&
+        typeof MediaSource.isTypeSupported === 'function' &&
+        MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"');
+    } catch (_) {}
+    if (nativeHevcSupported) return;
+
+    const BRIDGE_WS_URL = 'ws://127.0.0.1:19845/transcode';
+    const BRIDGE_OPEN_TIMEOUT_MS = 2500;
+    const MAX_BRIDGE_BUF_BYTES = 4 * 1024 * 1024;
+    const bridgeCallbacks = new Map();
+    let bridgeListenerAttached = false;
+
+    function ensureBridgeMessageListener() {
+      if (bridgeListenerAttached) return;
+      bridgeListenerAttached = true;
+      window.addEventListener('message', (ev) => {
+        if (ev.source !== window || !ev.data || ev.data.__omniHevcBridge !== 'res') return;
+        const cb = bridgeCallbacks.get(ev.data.sid);
+        if (cb) cb(ev.data);
+      });
+    }
+
+    function openHevcBridgeSession(handlers) {
+      const useExtRelay =
+        document.documentElement &&
+        document.documentElement.getAttribute('data-omni-hevc-bridge') === '1';
+      let closed = false;
+      let opened = false;
+      let queuedBytes = 0;
+      const queue = [];
+
+      function flushQueue(sendFn) {
+        while (queue.length > 0) {
+          const buf = queue.shift();
+          queuedBytes = Math.max(0, queuedBytes - buf.byteLength);
+          sendFn(buf);
+        }
+      }
+
+      if (useExtRelay) {
+        ensureBridgeMessageListener();
+        hevcSessionSeq += 1;
+        const sid = 'omni-hevc-' + hevcSessionSeq + '-' + Date.now();
+        const sendViaRelay = (buf) => {
+          try {
+            window.postMessage({ __omniHevcBridge: 'req', cmd: 'chunk', sid, buf }, '*', [buf]);
+          } catch (_) {
+            try {
+              window.postMessage({ __omniHevcBridge: 'req', cmd: 'chunk', sid, buf }, '*');
+            } catch (_e) {}
+          }
+        };
+
+        const timer = setTimeout(() => {
+          if (!opened && !closed) {
+            closed = true;
+            bridgeCallbacks.delete(sid);
+            try {
+              window.postMessage({ __omniHevcBridge: 'req', cmd: 'close', sid }, '*');
+            } catch (_) {}
+            handlers.onError('timeout');
+          }
+        }, BRIDGE_OPEN_TIMEOUT_MS);
+
+        bridgeCallbacks.set(sid, (msg) => {
+          if (closed) return;
+          if (msg.type === 'open') {
+            opened = true;
+            clearTimeout(timer);
+            flushQueue(sendViaRelay);
+            handlers.onOpen();
+          } else if (msg.type === 'text') {
+            handlers.onText(msg.data);
+          } else if (msg.type === 'bin' && msg.buf) {
+            handlers.onBinary(msg.buf);
+          } else if (msg.type === 'error') {
+            clearTimeout(timer);
+            closed = true;
+            bridgeCallbacks.delete(sid);
+            handlers.onError('bridge-error');
+          } else if (msg.type === 'close') {
+            clearTimeout(timer);
+            closed = true;
+            bridgeCallbacks.delete(sid);
+            handlers.onClose(msg.code || 1000);
+          }
+        });
+
+        try {
+          window.postMessage({ __omniHevcBridge: 'req', cmd: 'open', sid }, '*');
+        } catch (_) {
+          clearTimeout(timer);
+          closed = true;
+          bridgeCallbacks.delete(sid);
+          handlers.onError('postmessage-failed');
+        }
+
+        return {
+          send(data) {
+            if (closed) return;
+            const ab =
+              data instanceof ArrayBuffer
+                ? data.slice(0)
+                : ArrayBuffer.isView(data)
+                  ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
+                  : null;
+            if (!ab || ab.byteLength === 0) return;
+            if (opened) {
+              sendViaRelay(ab);
+            } else if (queuedBytes + ab.byteLength <= MAX_BRIDGE_BUF_BYTES) {
+              queue.push(ab);
+              queuedBytes += ab.byteLength;
+            }
+          },
+          close() {
+            if (closed) return;
+            closed = true;
+            clearTimeout(timer);
+            queue.length = 0;
+            queuedBytes = 0;
+            bridgeCallbacks.delete(sid);
+            try {
+              window.postMessage({ __omniHevcBridge: 'req', cmd: 'close', sid }, '*');
+            } catch (_) {}
+          },
+        };
+      }
+
+      // Direct loopback fallback (e.g. Electron renderer or environments without isolated relay).
+      let bws;
+      try {
+        bws = new NativeWebSocket(BRIDGE_WS_URL);
+        bws.binaryType = 'arraybuffer';
+      } catch (_) {
+        setTimeout(() => handlers.onError('ws-construct-failed'), 0);
+        return { send() {}, close() {} };
+      }
+
+      const timer = setTimeout(() => {
+        if (!opened && !closed) {
+          closed = true;
+          try {
+            bws.close();
+          } catch (_) {}
+          handlers.onError('timeout');
+        }
+      }, BRIDGE_OPEN_TIMEOUT_MS);
+
+      bws.addEventListener('open', () => {
+        if (closed) return;
+        opened = true;
+        clearTimeout(timer);
+        flushQueue((buf) => {
+          try {
+            bws.send(buf);
+          } catch (_) {}
+        });
+        handlers.onOpen();
+      });
+      bws.addEventListener('message', (ev) => {
+        if (closed) return;
+        if (typeof ev.data === 'string') {
+          handlers.onText(ev.data);
+        } else if (ev.data instanceof ArrayBuffer) {
+          handlers.onBinary(ev.data);
+        }
+      });
+      bws.addEventListener('error', () => {
+        if (closed) return;
+        clearTimeout(timer);
+        closed = true;
+        handlers.onError('bridge-ws-error');
+      });
+      bws.addEventListener('close', (ev) => {
+        clearTimeout(timer);
+        if (closed) return;
+        closed = true;
+        handlers.onClose((ev && ev.code) || 1000);
+      });
+
+      return {
+        send(data) {
+          if (closed) return;
+          if (opened && bws.readyState === NativeWebSocket.OPEN) {
+            try {
+              bws.send(data);
+            } catch (_) {}
+          } else {
+            const len = data && data.byteLength ? data.byteLength : 0;
+            if (len > 0 && queuedBytes + len <= MAX_BRIDGE_BUF_BYTES) {
+              queue.push(data);
+              queuedBytes += len;
+            }
+          }
+        },
+        close() {
+          if (closed) return;
+          closed = true;
+          clearTimeout(timer);
+          queue.length = 0;
+          queuedBytes = 0;
+          try {
+            if (bws.readyState === NativeWebSocket.CONNECTING || bws.readyState === NativeWebSocket.OPEN) {
+              bws.close(1000, 'client closed');
+            }
+          } catch (_) {}
+        },
+      };
+    }
+
+    function isLanWsUrl(rawUrl) {
+      try {
+        const parsed = new URL(String(rawUrl), window.location.href);
+        if (parsed.protocol !== 'ws:' && parsed.protocol !== 'wss:') return false;
+        if (parsed.hostname === '127.0.0.1' && parsed.port === '19845') return false;
+        return isPrivateLanHost(parsed.hostname);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function createProxiedWebSocket(rawUrl, protocols) {
+      const wsUrlStr = String(rawUrl);
+      const upstream =
+        protocols !== undefined
+          ? new NativeWebSocket(rawUrl, protocols)
+          : new NativeWebSocket(rawUrl);
+
+      if (!isLanWsUrl(wsUrlStr)) {
+        return upstream;
+      }
+
+      const listeners = new Map();
+      const handlers = {
+        onopen: null,
+        onmessage: null,
+        onerror: null,
+        onclose: null,
+      };
+      let activeWs = upstream;
+      let hevcWs = null;
+      let bridgeSession = null;
+      let state = 'idle'; // idle | probing | passthrough | upgrading | transcoding | closed
+      let lastMseOffer = '';
+      let fallbackEventData = null;
+      let desiredBinaryType = upstream.binaryType || 'blob';
+      let userClosed = false;
+      let bridgeMseSent = false;
+
+      function emit(type, event) {
+        const propHandler = handlers['on' + type];
+        if (typeof propHandler === 'function') {
+          try {
+            propHandler.call(proxy, event);
+          } catch (_) {}
+        }
+        const set = listeners.get(type);
+        if (set) {
+          for (const entry of Array.from(set)) {
+            if (entry.options && entry.options.once) {
+              set.delete(entry);
+            }
+            try {
+              if (typeof entry.fn === 'function') {
+                entry.fn.call(proxy, event);
+              } else if (entry.fn && typeof entry.fn.handleEvent === 'function') {
+                entry.fn.handleEvent(event);
+              }
+            } catch (_) {}
+          }
+        }
+      }
+
+      function emitMessage(data) {
+        emit('message', new MessageEvent('message', { data, origin: wsUrlStr }));
+      }
+
+      function emitClose(code, reason, wasClean) {
+        if (state === 'closed') return;
+        state = 'closed';
+        activeHevcSessions.delete(cleanupSession);
+        if (bridgeSession) {
+          bridgeSession.close();
+          bridgeSession = null;
+        }
+        let closeEv;
+        try {
+          closeEv = new CloseEvent('close', { code: code || 1000, reason: reason || '', wasClean: Boolean(wasClean) });
+        } catch (_) {
+          closeEv = new Event('close');
+        }
+        emit('close', closeEv);
+      }
+
+      function cleanupSession() {
+        userClosed = true;
+        if (bridgeSession) {
+          bridgeSession.close();
+          bridgeSession = null;
+        }
+        if (hevcWs) {
+          try {
+            if (hevcWs.readyState === NativeWebSocket.CONNECTING || hevcWs.readyState === NativeWebSocket.OPEN) {
+              hevcWs.close(1000, 'pagehide');
+            }
+          } catch (_) {}
+          hevcWs = null;
+        }
+        if (activeWs && activeWs !== hevcWs) {
+          try {
+            if (activeWs.readyState === NativeWebSocket.CONNECTING || activeWs.readyState === NativeWebSocket.OPEN) {
+              activeWs.close(1000, 'pagehide');
+            }
+          } catch (_) {}
+        }
+        state = 'closed';
+      }
+
+      function failBackToOriginal() {
+        if (userClosed || state === 'closed') return;
+        if (bridgeSession) {
+          bridgeSession.close();
+          bridgeSession = null;
+        }
+        if (hevcWs) {
+          try {
+            hevcWs.close(1000, 'fallback');
+          } catch (_) {}
+          hevcWs = null;
+        }
+        state = 'passthrough';
+        if (fallbackEventData !== null) {
+          const d = fallbackEventData;
+          fallbackEventData = null;
+          emitMessage(d);
+        } else {
+          emit('error', new Event('error'));
+          emitClose(1011, 'hevc bridge unavailable', false);
+        }
+      }
+
+      function startHevcUpgrade() {
+        state = 'upgrading';
+        activeHevcSessions.add(cleanupSession);
+        try {
+          upstream.close(1000, 'upgrading-to-hevc-bridge');
+        } catch (_) {}
+
+        try {
+          hevcWs =
+            protocols !== undefined
+              ? new NativeWebSocket(rawUrl, protocols)
+              : new NativeWebSocket(rawUrl);
+          hevcWs.binaryType = 'arraybuffer';
+        } catch (_) {
+          failBackToOriginal();
+          return;
+        }
+
+        let confirmedHevc = false;
+
+        hevcWs.addEventListener('open', () => {
+          if (userClosed || state === 'closed') {
+            try {
+              hevcWs.close(1000, 'cancelled');
+            } catch (_) {}
+            return;
+          }
+          try {
+            hevcWs.send(
+              JSON.stringify({
+                type: 'mse',
+                value: lastMseOffer + ',hvc1.1.6.L153.B0',
+              })
+            );
+          } catch (_) {
+            failBackToOriginal();
+          }
+        });
+
+        hevcWs.addEventListener('message', (ev) => {
+          if (userClosed || state === 'closed') return;
+          if (!confirmedHevc) {
+            if (typeof ev.data === 'string') {
+              let msg = null;
+              try {
+                msg = JSON.parse(ev.data);
+              } catch (_) {}
+              if (
+                msg &&
+                msg.type === 'mse' &&
+                typeof msg.value === 'string' &&
+                /(?:hvc1|hev1)/i.test(msg.value)
+              ) {
+                confirmedHevc = true;
+                state = 'transcoding';
+                bridgeMseSent = false;
+                activateGuard('hevc-bridge');
+                bridgeSession = openHevcBridgeSession({
+                  onOpen() {},
+                  onText(text) {
+                    if (userClosed || state === 'closed') return;
+                    try {
+                      const parsed = JSON.parse(text);
+                      if (parsed && parsed.type === 'mse') {
+                        bridgeMseSent = true;
+                      } else if (parsed && parsed.type === 'error' && !bridgeMseSent) {
+                        failBackToOriginal();
+                        return;
+                      }
+                    } catch (_) {}
+                    emitMessage(text);
+                  },
+                  onBinary(buf) {
+                    if (userClosed || state === 'closed') return;
+                    if (desiredBinaryType === 'blob') {
+                      emitMessage(new Blob([buf]));
+                    } else {
+                      emitMessage(buf);
+                    }
+                  },
+                  onError() {
+                    if (userClosed || state === 'closed') return;
+                    if (!bridgeMseSent) {
+                      failBackToOriginal();
+                    } else {
+                      emit('error', new Event('error'));
+                    }
+                  },
+                  onClose(code) {
+                    if (userClosed || state === 'closed') return;
+                    if (!bridgeMseSent) {
+                      failBackToOriginal();
+                    } else {
+                      emitClose(code, 'bridge closed', code === 1000);
+                    }
+                  },
+                });
+                return;
+              }
+              // Camera is genuinely non-HEVC (e.g. audio-only); pass through cleanly.
+              activeWs = hevcWs;
+              state = 'passthrough';
+              emitMessage(ev.data);
+              return;
+            }
+            return;
+          }
+
+          if (state === 'transcoding' && bridgeSession && ev.data instanceof ArrayBuffer) {
+            bridgeSession.send(ev.data);
+          } else if (state === 'passthrough') {
+            emitMessage(ev.data);
+          }
+        });
+
+        hevcWs.addEventListener('error', () => {
+          if (userClosed || state === 'closed') return;
+          if (!confirmedHevc) {
+            failBackToOriginal();
+          } else {
+            emit('error', new Event('error'));
+          }
+        });
+
+        hevcWs.addEventListener('close', (ev) => {
+          if (userClosed || state === 'closed') return;
+          if (!confirmedHevc) {
+            failBackToOriginal();
+          } else {
+            emitClose(ev.code, ev.reason, ev.wasClean);
+          }
+        });
+      }
+
+      upstream.addEventListener('open', (ev) => {
+        if (userClosed || state === 'upgrading' || state === 'transcoding') return;
+        emit('open', ev);
+      });
+
+      upstream.addEventListener('message', (ev) => {
+        if (userClosed || state === 'upgrading' || state === 'transcoding') return;
+        if (state === 'probing') {
+          if (typeof ev.data === 'string') {
+            let msg = null;
+            try {
+              msg = JSON.parse(ev.data);
+            } catch (_) {}
+            if (msg && msg.type === 'mse' && typeof msg.value === 'string') {
+              const val = msg.value;
+              const hasSupportedVideo = /\b(?:avc1|avc3|vp0?8|vp0?9|av01)\b/i.test(val);
+              const hasHevc = /(?:hvc1|hev1)/i.test(val);
+              if (hasSupportedVideo && !hasHevc) {
+                state = 'passthrough';
+                emitMessage(ev.data);
+                return;
+              }
+              if (!hasSupportedVideo || hasHevc) {
+                fallbackEventData = ev.data;
+                startHevcUpgrade();
+                return;
+              }
+            } else if (
+              msg &&
+              msg.type === 'error' &&
+              /(?:h265|hevc|codecs not matched)/i.test(String(msg.value || ''))
+            ) {
+              fallbackEventData = ev.data;
+              startHevcUpgrade();
+              return;
+            }
+          } else {
+            // Suppress stray binary chunks while deciding whether to upgrade.
+            return;
+          }
+        }
+        emitMessage(ev.data);
+      });
+
+      upstream.addEventListener('error', (ev) => {
+        if (userClosed || state === 'upgrading' || state === 'transcoding') return;
+        emit('error', ev);
+      });
+
+      upstream.addEventListener('close', (ev) => {
+        if (userClosed || state === 'upgrading' || state === 'transcoding') return;
+        emitClose(ev.code, ev.reason, ev.wasClean);
+      });
+
+      const proxy = {
+        CONNECTING: NativeWebSocket.CONNECTING,
+        OPEN: NativeWebSocket.OPEN,
+        CLOSING: NativeWebSocket.CLOSING,
+        CLOSED: NativeWebSocket.CLOSED,
+        get readyState() {
+          if (state === 'closed') return NativeWebSocket.CLOSED;
+          if (state === 'upgrading') return NativeWebSocket.OPEN;
+          if (state === 'transcoding') {
+            return hevcWs ? hevcWs.readyState : NativeWebSocket.CLOSED;
+          }
+          return activeWs ? activeWs.readyState : NativeWebSocket.CLOSED;
+        },
+        get bufferedAmount() {
+          return activeWs ? activeWs.bufferedAmount : 0;
+        },
+        get extensions() {
+          return activeWs ? activeWs.extensions : '';
+        },
+        get protocol() {
+          return activeWs ? activeWs.protocol : '';
+        },
+        get url() {
+          return upstream.url;
+        },
+        get binaryType() {
+          return desiredBinaryType;
+        },
+        set binaryType(val) {
+          desiredBinaryType = val;
+          try {
+            upstream.binaryType = val;
+          } catch (_) {}
+          if (state === 'passthrough' && activeWs) {
+            try {
+              activeWs.binaryType = val;
+            } catch (_) {}
+          }
+        },
+        get onopen() {
+          return handlers.onopen;
+        },
+        set onopen(fn) {
+          handlers.onopen = fn;
+        },
+        get onmessage() {
+          return handlers.onmessage;
+        },
+        set onmessage(fn) {
+          handlers.onmessage = fn;
+        },
+        get onerror() {
+          return handlers.onerror;
+        },
+        set onerror(fn) {
+          handlers.onerror = fn;
+        },
+        get onclose() {
+          return handlers.onclose;
+        },
+        set onclose(fn) {
+          handlers.onclose = fn;
+        },
+        addEventListener(type, fn, options) {
+          if (!fn) return;
+          let set = listeners.get(type);
+          if (!set) {
+            set = new Set();
+            listeners.set(type, set);
+          }
+          set.add({ fn, options });
+        },
+        removeEventListener(type, fn) {
+          const set = listeners.get(type);
+          if (!set) return;
+          for (const entry of Array.from(set)) {
+            if (entry.fn === fn) set.delete(entry);
+          }
+        },
+        dispatchEvent(ev) {
+          if (!ev || !ev.type) return false;
+          emit(ev.type, ev);
+          return !ev.defaultPrevented;
+        },
+        send(data) {
+          if (state === 'closed') return;
+          if (typeof data === 'string' && state === 'idle') {
+            try {
+              const msg = JSON.parse(data);
+              if (
+                msg &&
+                msg.type === 'mse' &&
+                typeof msg.value === 'string' &&
+                /\bavc1\b/i.test(msg.value) &&
+                !/(?:hvc1|hev1)/i.test(msg.value)
+              ) {
+                state = 'probing';
+                lastMseOffer = msg.value;
+              }
+            } catch (_) {}
+          }
+          if (state === 'transcoding' && hevcWs && hevcWs.readyState === NativeWebSocket.OPEN) {
+            hevcWs.send(data);
+            return;
+          }
+          if (activeWs && activeWs.readyState === NativeWebSocket.OPEN) {
+            activeWs.send(data);
+          }
+        },
+        close(code, reason) {
+          userClosed = true;
+          activeHevcSessions.delete(cleanupSession);
+          if (bridgeSession) {
+            bridgeSession.close();
+            bridgeSession = null;
+          }
+          if (hevcWs) {
+            try {
+              hevcWs.close(code || 1000, reason);
+            } catch (_) {}
+            hevcWs = null;
+          }
+          if (activeWs) {
+            try {
+              activeWs.close(code || 1000, reason);
+            } catch (_) {}
+          }
+          emitClose(code || 1000, reason || '', true);
+        },
+      };
+
+      return proxy;
+    }
+
+    function WrappedWebSocket(url, protocols) {
+      return createProxiedWebSocket(url, protocols);
+    }
+    WrappedWebSocket.prototype = NativeWebSocket.prototype;
+    WrappedWebSocket.CONNECTING = NativeWebSocket.CONNECTING;
+    WrappedWebSocket.OPEN = NativeWebSocket.OPEN;
+    WrappedWebSocket.CLOSING = NativeWebSocket.CLOSING;
+    WrappedWebSocket.CLOSED = NativeWebSocket.CLOSED;
+    try {
+      Object.defineProperty(window, 'WebSocket', {
+        value: WrappedWebSocket,
+        configurable: true,
+        writable: true,
+      });
+    } catch (_) {
+      window.WebSocket = WrappedWebSocket;
+    }
+  }
+
   // Install early document_start hooks BEFORE page scripts define <video-stream> / create MediaSource
+  installGo2RtcHevcBridge();
   patchCameraCustomElementKeepAlive();
   patchMseSafeRemove();
   patchCurrentTimeAntiLivelock();
@@ -767,6 +1468,12 @@
   window.addEventListener(
     'pagehide',
     () => {
+      for (const cleanup of Array.from(activeHevcSessions)) {
+        try {
+          cleanup();
+        } catch (_) {}
+      }
+      activeHevcSessions.clear();
       if (catchupTimer) {
         clearInterval(catchupTimer);
         catchupTimer = null;

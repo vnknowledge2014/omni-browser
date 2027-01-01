@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Omni macOS Inertial Smooth Scroll",
+  "version": "1.0.1",
+  "description": "Lightweight 60fps macOS-style inertial smooth scrolling for Linux X11 Chromium/Helium. Zero idle CPU, zero telemetry, respects Ctrl/Cmd+Scroll zoom and custom canvas/map handlers.",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "omni_smooth_scroll.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    }
+  ]
+}

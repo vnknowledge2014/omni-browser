@@ -742,7 +742,7 @@
       mkOmniHeliumHwMediaExt = pkgs:
         pkgs.stdenv.mkDerivation {
           pname = "omni-helium-hw-media-ext";
-          version = "2.2.0";
+          version = "2.3.0";
           src = ./app/extensions/omni-hw-media-ext;
           dontBuild = true;
 
@@ -754,7 +754,34 @@
           '';
 
           meta = with pkgs.lib; {
-            description = "Omni MV3 Hardware Media (1080p60 H.264 VA-API) & Realtime LAN Camera Guard extension";
+            description = "Omni MV3 Hardware Media (1080p60 H.264 VA-API), Realtime LAN Camera Guard & Loopback HEVC Bridge extension";
+            platforms = [ "x86_64-linux" ];
+          };
+        };
+
+      mkOmniHevcBridge = pkgs:
+        pkgs.stdenv.mkDerivation {
+          pname = "omni-hevc-bridge";
+          version = "1.0.0";
+          src = ./scripts/omni_hevc_bridge.py;
+          dontUnpack = true;
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out/libexec" "$out/bin"
+            install -m755 "$src" "$out/libexec/omni_hevc_bridge.py"
+            makeWrapper "${pkgs.python3}/bin/python3" "$out/bin/omni-hevc-bridge" \
+              --add-flags "$out/libexec/omni_hevc_bridge.py" \
+              --set-default OMNI_HEVC_BRIDGE_FFMPEG "${pkgs.ffmpeg-headless}/bin/ffmpeg" \
+              --set-default LIBVA_DRIVERS_PATH "/run/opengl-driver/lib/dri:/run/opengl-driver-32/lib/dri:${pkgs.intel-vaapi-driver}/lib/dri" \
+              --set-default LIBVA_DRIVER_NAME "i965"
+            runHook postInstall
+          '';
+
+          meta = with pkgs.lib; {
+            description = "Loopback-only HEVC-to-H.264 VA-API WebSocket bridge (127.0.0.1:19845) for LAN cameras";
+            mainProgram = "omni-hevc-bridge";
             platforms = [ "x86_64-linux" ];
           };
         };
@@ -775,6 +802,26 @@
 
           meta = with pkgs.lib; {
             description = "Omni MV3 Vietnamese IME (fcitx5-unikey) Cursor Context Tracking & Recomposition Guard";
+            platforms = [ "x86_64-linux" ];
+          };
+        };
+
+      mkOmniSmoothScrollExt = pkgs:
+        pkgs.stdenv.mkDerivation {
+          pname = "omni-smooth-scroll-ext";
+          version = "1.0.1";
+          src = ./app/extensions/omni-smooth-scroll-ext;
+          dontBuild = true;
+
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out/share/omni-helium/omni-smooth-scroll-ext"
+            cp -r ./* "$out/share/omni-helium/omni-smooth-scroll-ext/"
+            runHook postInstall
+          '';
+
+          meta = with pkgs.lib; {
+            description = "Omni MV3 macOS-style Inertial Smooth Scroll for Linux X11";
             platforms = [ "x86_64-linux" ];
           };
         };
@@ -832,7 +879,7 @@
           };
         };
 
-      mkOmniHelium = pkgs: heliumPkgs: heliumPkg: bridgePkg: omniHeliumExt: omniViImeExt: omniTabBadgesExt: omniboxTabShim:
+      mkOmniHelium = pkgs: heliumPkgs: heliumPkg: bridgePkg: omniHeliumExt: omniViImeExt: omniSmoothScrollExt: omniTabBadgesExt: omniboxTabShim: omniHevcBridge:
         let
           fcitx5Qt = heliumPkgs.qt6Packages.fcitx5-qt;
           fcitx5Gtk = heliumPkgs.fcitx5-gtk;
@@ -845,7 +892,9 @@
             OMNIBOX_TAB_SHIM_SO="${omniboxTabShim}/lib/libomni_helium_omnibox_tab.so"
             OMNI_EXT_DIR="${omniHeliumExt}/share/omni-helium/omni-hw-media-ext"
             OMNI_VI_IME_EXT_DIR="${omniViImeExt}/share/omni-helium/omni-vi-ime-ext"
+            OMNI_SMOOTH_SCROLL_EXT_DIR="${omniSmoothScrollExt}/share/omni-helium/omni-smooth-scroll-ext"
             OMNI_TAB_BADGES_EXT_DIR="${omniTabBadgesExt}/share/omni-helium/omni-tab-badges-ext"
+            OMNI_HEVC_BRIDGE_BIN="${omniHevcBridge}/bin/omni-hevc-bridge"
             MESA_EGL="/run/opengl-driver/share/glvnd/egl_vendor.d/50_mesa.json"
             NVIDIA_EGL="/run/opengl-driver/share/glvnd/egl_vendor.d/10_nvidia.json"
             HASWELL_VAAPI_DIR="${pkgs.intel-vaapi-driver}/lib/dri"
@@ -1097,6 +1146,13 @@
               LOAD_EXTENSIONS+=("$OMNI_VI_IME_EXT_DIR")
             fi
 
+            # Enable smoother Chromium impulse scrolling (chrome:// & PDF) + macOS inertial smooth scroll extension on X11
+            ENABLE_FEATURES+=("WindowsScrollingPersonality")
+            EXTRA_FLAGS+=("--enable-smooth-scrolling")
+            if [[ "''${OMNI_HELIUM_DISABLE_SMOOTH_SCROLL_EXT:-0}" != "1" && -d "$OMNI_SMOOTH_SCROLL_EXT_DIR" ]]; then
+              LOAD_EXTENSIONS+=("$OMNI_SMOOTH_SCROLL_EXT_DIR")
+            fi
+
             # Always load Omni-style Tab Unread & Notification Badges extension
             if [[ "''${OMNI_HELIUM_DISABLE_TAB_BADGES_EXT:-0}" != "1" && -d "$OMNI_TAB_BADGES_EXT_DIR" ]]; then
               LOAD_EXTENSIONS+=("$OMNI_TAB_BADGES_EXT_DIR")
@@ -1184,6 +1240,18 @@
               export LD_PRELOAD="''${OMNIBOX_TAB_SHIM_SO}''${LD_PRELOAD:+:''${LD_PRELOAD}}"
             fi
 
+            # Ensure local loopback HEVC-to-H.264 VA-API bridge is running for LAN H.265 cameras
+            if [[ "''${OMNI_DISABLE_HEVC_BRIDGE:-0}" != "1" && -x "$OMNI_HEVC_BRIDGE_BIN" ]]; then
+              HEVC_BRIDGE_PORT="''${OMNI_HEVC_BRIDGE_PORT:-19845}"
+              if ! (echo >/dev/tcp/127.0.0.1/"$HEVC_BRIDGE_PORT") >/dev/null 2>&1; then
+                if command -v systemctl >/dev/null 2>&1 && systemctl --user start omni-hevc-bridge.service >/dev/null 2>&1; then
+                  :
+                else
+                  nohup "$OMNI_HEVC_BRIDGE_BIN" </dev/null >/dev/null 2>&1 &
+                fi
+              fi
+            fi
+
             exec "$HELIUM_BIN" "''${EXTRA_FLAGS[@]}" ''${PASS_ARGS[@]+"''${PASS_ARGS[@]}"}
           '';
         in
@@ -1202,7 +1270,9 @@
             cp "${omniboxTabShim}/lib/libomni_helium_omnibox_tab.so" "$out/lib/libomni_helium_omnibox_tab.so"
             ln -s "${omniHeliumExt}/share/omni-helium/omni-hw-media-ext" "$out/share/omni-helium/omni-hw-media-ext"
             ln -s "${omniViImeExt}/share/omni-helium/omni-vi-ime-ext" "$out/share/omni-helium/omni-vi-ime-ext"
+            ln -s "${omniSmoothScrollExt}/share/omni-helium/omni-smooth-scroll-ext" "$out/share/omni-helium/omni-smooth-scroll-ext"
             ln -s "${omniTabBadgesExt}/share/omni-helium/omni-tab-badges-ext" "$out/share/omni-helium/omni-tab-badges-ext"
+            ln -s "${omniHevcBridge}/bin/omni-hevc-bridge" "$out/bin/omni-hevc-bridge"
 
             # Generate ABI-matched GTK3 immodules.cache including fcitx5-gtk
             # Note: gtk-query-immodules-3.0 lives in gtk3.dev in Nixpkgs (fail-fast if im-fcitx5.so missing!)
@@ -1293,18 +1363,22 @@
           wrapper = mkOmniBrowserWrapper pkgs bridge;
           omniHeliumExt = mkOmniHeliumHwMediaExt pkgs;
           omniViImeExt = mkOmniViImeExt pkgs;
+          omniSmoothScrollExt = mkOmniSmoothScrollExt pkgs;
           omniTabBadgesExt = mkOmniTabBadgesExt pkgs;
           omniboxTabShim = mkOmniHeliumOmniboxTabShim heliumPkgs;
+          omniHevcBridge = mkOmniHevcBridge pkgs;
           heliumPkg = helium-browser-nix-flake.packages.x86_64-linux.default;
-          omniHelium = mkOmniHelium pkgs heliumPkgs heliumPkg bridge omniHeliumExt omniViImeExt omniTabBadgesExt omniboxTabShim;
+          omniHelium = mkOmniHelium pkgs heliumPkgs heliumPkg bridge omniHeliumExt omniViImeExt omniSmoothScrollExt omniTabBadgesExt omniboxTabShim omniHevcBridge;
         in
         {
           omni-vaapi-haswell-bridge = bridge;
           omni-browser-wrapper = wrapper;
           omni-helium-hw-media-ext = omniHeliumExt;
           omni-vi-ime-ext = omniViImeExt;
+          omni-smooth-scroll-ext = omniSmoothScrollExt;
           omni-tab-badges-ext = omniTabBadgesExt;
           omni-helium-omnibox-tab-shim = omniboxTabShim;
+          omni-hevc-bridge = omniHevcBridge;
           omni-helium = omniHelium;
           default = wrapper;
         };

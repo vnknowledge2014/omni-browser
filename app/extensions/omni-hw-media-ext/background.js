@@ -120,3 +120,164 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 }
 
 scanAllOpenTabs();
+
+const HEVC_BRIDGE_PORT_NAME = 'omni-hevc-transcode';
+const HEVC_BRIDGE_WS_URL = 'ws://127.0.0.1:19845/transcode';
+const MAX_BRIDGE_QUEUE_BYTES = 4 * 1024 * 1024;
+const B64_CHUNK_SIZE = 32768;
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += B64_CHUNK_SIZE) {
+    const slice = bytes.subarray(i, Math.min(bytes.length, i + B64_CHUNK_SIZE));
+    binary += String.fromCharCode.apply(null, slice);
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function isAllowedSenderUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (_) {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  return isPrivateLanHost(parsed.hostname);
+}
+
+function safePost(port, msg) {
+  try {
+    port.postMessage(msg);
+  } catch (_) {}
+}
+
+if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect) {
+  chrome.runtime.onConnect.addListener((port) => {
+    if (!port || port.name !== HEVC_BRIDGE_PORT_NAME) return;
+    const senderUrl =
+      (port.sender && (port.sender.url || (port.sender.tab && port.sender.tab.url))) || '';
+    if (!isAllowedSenderUrl(senderUrl)) {
+      try {
+        port.disconnect();
+      } catch (_) {}
+      return;
+    }
+
+    let ws = null;
+    let closed = false;
+    let queuedBytes = 0;
+    const queue = [];
+
+    function cleanup(closeCode) {
+      if (closed) return;
+      closed = true;
+      queue.length = 0;
+      queuedBytes = 0;
+      if (ws) {
+        try {
+          if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) {
+            ws.close(closeCode || 1000, 'bridge closed');
+          }
+        } catch (_) {}
+        ws = null;
+      }
+    }
+
+    try {
+      ws = new WebSocket(HEVC_BRIDGE_WS_URL);
+      ws.binaryType = 'arraybuffer';
+    } catch (_) {
+      safePost(port, { type: 'error' });
+      try {
+        port.disconnect();
+      } catch (_) {}
+      return;
+    }
+
+    ws.onopen = () => {
+      if (closed) return;
+      while (queue.length > 0 && ws && ws.readyState === WebSocket.OPEN) {
+        const next = queue.shift();
+        queuedBytes = Math.max(0, queuedBytes - next.byteLength);
+        try {
+          ws.send(next);
+        } catch (_) {
+          break;
+        }
+      }
+      safePost(port, { type: 'open' });
+    };
+
+    ws.onmessage = (ev) => {
+      if (closed) return;
+      if (typeof ev.data === 'string') {
+        safePost(port, { type: 'text', data: ev.data });
+      } else if (ev.data instanceof ArrayBuffer) {
+        try {
+          safePost(port, { type: 'bin', b64: bytesToBase64(new Uint8Array(ev.data)) });
+        } catch (_) {}
+      }
+    };
+
+    ws.onerror = () => {
+      if (closed) return;
+      safePost(port, { type: 'error' });
+    };
+
+    ws.onclose = (ev) => {
+      const code = (ev && ev.code) || 1000;
+      if (!closed) {
+        safePost(port, { type: 'close', code });
+      }
+      cleanup(code);
+      try {
+        port.disconnect();
+      } catch (_) {}
+    };
+
+    port.onMessage.addListener((msg) => {
+      if (closed || !msg || typeof msg !== 'object') return;
+      if (msg.type === 'close') {
+        cleanup(1000);
+        try {
+          port.disconnect();
+        } catch (_) {}
+        return;
+      }
+      if (msg.type === 'chunk' && typeof msg.b64 === 'string' && ws) {
+        let bytes;
+        try {
+          bytes = base64ToBytes(msg.b64);
+        } catch (_) {
+          return;
+        }
+        if (ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(bytes);
+          } catch (_) {}
+        } else if (
+          ws.readyState === WebSocket.CONNECTING &&
+          queuedBytes + bytes.byteLength <= MAX_BRIDGE_QUEUE_BYTES
+        ) {
+          queue.push(bytes);
+          queuedBytes += bytes.byteLength;
+        }
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      cleanup(1000);
+    });
+  });
+}
