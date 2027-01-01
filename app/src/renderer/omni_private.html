@@ -1838,9 +1838,23 @@
               if (tab.id !== activeId) act('activate-tab', { tabId: tab.id });
             }
           });
-          row.addEventListener('auxclick', (e) => {
-            if (e.button === 1) {
+          row.addEventListener('mousedown', (e) => {
+            if (
+              e.button === 1 &&
+              !e.target?.closest?.('input, textarea, select, [contenteditable="true"]') &&
+              !e.target?.isContentEditable
+            ) {
               e.preventDefault();
+            }
+          });
+          row.addEventListener('auxclick', (e) => {
+            if (
+              e.button === 1 &&
+              !e.target?.closest?.('input, textarea, select, [contenteditable="true"]') &&
+              !e.target?.isContentEditable
+            ) {
+              e.preventDefault();
+              e.stopPropagation();
               act('close-tab', { tabId: tab.id });
             }
           });

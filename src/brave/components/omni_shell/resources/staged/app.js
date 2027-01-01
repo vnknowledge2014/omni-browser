@@ -4574,6 +4574,10 @@
     });
 
     hdr.append(dragBtn, titleEl, unsplitBtn, closeBtn);
+    bindMiddleClickTabClose(hdr, () => {
+      const tid = card.dataset.tabId;
+      if (tid) closeOrUnpinTab(tid);
+    });
     hdrWrap.appendChild(hdr);
     hdrWrap.addEventListener('pointerenter', () => {
       hoveredSplitPaneTabId = card.dataset.tabId;
@@ -5466,6 +5470,16 @@
         if (e.altKey) activateTab(fav.id, { openInSplit: true, focusWeb: true });
         else activateTab(fav.id, { focusWeb: true });
       });
+      bindMiddleClickTabClose(tile, () => {
+        const isLiveOrDrifted =
+          focusedPaneTabId === fav.id ||
+          splitTabIds.includes(fav.id) ||
+          !hibernatedTabIds.has(fav.id) ||
+          isPinnedTabDrifted(fav);
+        if (isLiveOrDrifted) {
+          closeOrUnpinTab(fav.id);
+        }
+      });
       tile.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -5999,6 +6013,24 @@
     }
   }
 
+  function bindMiddleClickTabClose(el, onClose, { shouldIgnore } = {}) {
+    if (!el || typeof el.addEventListener !== 'function' || typeof onClose !== 'function') return;
+    const isEditableTarget = (target) =>
+      Boolean(target?.closest?.('input, textarea, select, [contenteditable="true"]')) ||
+      Boolean(target?.isContentEditable);
+
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 1 || isEditableTarget(e.target) || shouldIgnore?.(e)) return;
+      e.preventDefault();
+    });
+    el.addEventListener('auxclick', (e) => {
+      if (e.button !== 1 || isEditableTarget(e.target) || shouldIgnore?.(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onClose(e);
+    });
+  }
+
   function createTabRowElement(tab, kind, parentFolderId = '') {
     const row = document.createElement('div');
     const isAct = tab.id === focusedPaneTabId;
@@ -6179,6 +6211,14 @@
         pos,
       });
     });
+    bindMiddleClickTabClose(
+      row,
+      () => {
+        hideSidebarTabTooltip();
+        closeOrUnpinTab(tab.id);
+      },
+      { shouldIgnore: () => Boolean(titleSpan.isContentEditable) }
+    );
     row.addEventListener('contextmenu', (e) => openTabContextMenu(e, tab.id));
     wireSidebarDragSource(row, tab.id);
     return row;
@@ -6217,6 +6257,10 @@
         persistSplitStateToSpace();
         syncActiveIndicatorsInPlace();
         scheduleViewportSync({ focusActive: true });
+      });
+      bindMiddleClickTabClose(seg, () => {
+        hideSidebarTabTooltip();
+        closeOrUnpinTab(id);
       });
       seg.addEventListener('contextmenu', (e) => openTabContextMenu(e, id));
       wrap.appendChild(seg);
@@ -6312,6 +6356,10 @@
           e.preventDefault();
           activateSplitPane();
         }
+      });
+      bindMiddleClickTabClose(seg, () => {
+        hideSidebarTabTooltip();
+        closeOrUnpinTab(pane.id);
       });
       seg.addEventListener('contextmenu', (e) => openTabContextMenu(e, pane.id));
       wrap.appendChild(seg);
@@ -7921,6 +7969,9 @@
   function closeOrUnpinTab(tabId, { forceUnpin = false } = {}) {
     const sp = getActiveSpace();
     if (!sp) return;
+    if (selectedTabIds.delete(tabId) && typeof syncTabSelectionDom === 'function') {
+      syncTabSelectionDom();
+    }
 
     if (forceUnpin) {
       const pinnedSplitMatch =
